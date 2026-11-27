@@ -1,0 +1,6 @@
+{
+  "name": "LivePin",
+  "description": "Persistent live-action reminder and to-do list app with continuous pinned notifications for OnePlus Live Alerts and Android Live Updates until marked completed.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

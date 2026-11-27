@@ -1,0 +1,92 @@
+<resources>
+    <string name="app_name">LivePin</string>
+
+    <!-- Navigation -->
+    <string name="nav_live">Live</string>
+    <string name="nav_done">Done</string>
+    <string name="nav_setup">Live Setup</string>
+
+    <!-- Notification Channels -->
+    <string name="channel_live_capsule_name">Live Action Alerts</string>
+    <string name="channel_live_capsule_desc">Continuous pinned reminders promoted to OnePlus Live Alerts and Android 16/17 Live Updates until marked completed.</string>
+    <string name="channel_pinned_tasks_name">Pinned Task Reminders</string>
+    <string name="channel_pinned_tasks_desc">Individual persistent notifications that remain locked in your status bar until marked completed.</string>
+    <string name="channel_alarm_trigger_name">Due Reminder Pulse</string>
+    <string name="channel_alarm_trigger_desc">Time-sensitive alerts when a scheduled reminder enters Live Action.</string>
+
+    <!-- Notification Actions -->
+    <string name="notif_action_complete">Mark Done</string>
+    <string name="notif_action_next">Next</string>
+    <string name="notif_action_snooze">+10m</string>
+    <string name="notif_live_badge">LIVE PINNED</string>
+    <string name="notif_locked_until_done">Locked until marked completed</string>
+
+    <!-- Filters & Sections -->
+    <string name="filter_all_active">All Active</string>
+    <string name="filter_live_pinned">Pinned Live</string>
+    <string name="filter_scheduled">Scheduled</string>
+
+    <!-- Hero Live Capsule -->
+    <string name="hero_live_status_active">LIVE IN STATUS BAR</string>
+    <string name="hero_live_status_clear">STATUS BAR CLEAR</string>
+    <string name="hero_empty_pill_title">No reminder pinned live</string>
+    <string name="hero_empty_pill_subtitle">Create a reminder or tap the pin icon on any task to lock it in your notification bar.</string>
+    <string name="hero_mark_done">Done</string>
+    <string name="hero_next_task">Next</string>
+    <string name="hero_unpin">Unpin</string>
+
+    <!-- Empty States -->
+    <string name="empty_active_title">All clear on your radar</string>
+    <string name="empty_active_subtitle">Add a reminder or to-do item and lock it to your OnePlus Live Alert pill so it stays visible until finished.</string>
+    <string name="empty_done_title">No completed tasks yet</string>
+    <string name="empty_done_subtitle">Tasks marked completed from the app or directly from the notification bar appear here.</string>
+
+    <!-- Add / Edit Sheet -->
+    <string name="sheet_new_reminder">New Live Reminder</string>
+    <string name="sheet_edit_reminder">Edit Reminder</string>
+    <string name="label_title">What needs to stay in sight?</string>
+    <string name="hint_title">e.g. Take evening medication, Submit report</string>
+    <string name="label_notes">Details or notes (optional)</string>
+    <string name="hint_notes">Shown when expanding the live notification</string>
+    <string name="label_pin_live_now">Lock to notification bar now</string>
+    <string name="label_pin_live_desc">Stays in OnePlus Live Alerts &amp; status bar until completed</string>
+    <string name="label_schedule">Schedule / Countdown</string>
+    <string name="label_priority">Priority</string>
+    <string name="label_category">Category</string>
+    <string name="label_subtasks">Checklist steps</string>
+    <string name="hint_add_step">Add a step (shows progress in Android 16/17 Live Updates)</string>
+    <string name="action_save">Save Reminder</string>
+    <string name="action_create_and_pin">Pin Live</string>
+    <string name="action_create_task">Save Task</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_clear_completed">Clear Done</string>
+    <string name="action_repin_live">Re-pin Live</string>
+
+    <!-- Live Setup / Diagnostics -->
+    <string name="setup_title">Android 16 &amp; 17 Live Action</string>
+    <string name="setup_subtitle">Configure OnePlus OxygenOS Live Alerts, Android Live Updates promotion, and anti-dismiss swipe guard.</string>
+    <string name="setup_perm_notifications">Notification Permission</string>
+    <string name="setup_perm_promoted">Android 16/17 Live Updates (Promoted)</string>
+    <string name="setup_perm_exact_alarm">Exact Schedule Alarms</string>
+    <string name="setup_perm_battery">OnePlus Background Lock</string>
+    <string name="setup_toggle_swipe_guard">Anti-Swipe Lock Guard</string>
+    <string name="setup_toggle_swipe_guard_desc">Automatically re-pins the notification if accidentally swiped away before completion.</string>
+    <string name="setup_toggle_individual">Separate Notification Per Task</string>
+    <string name="setup_toggle_individual_desc">Show each pinned task as its own locked notification instead of one Live Alert capsule.</string>
+    <string name="setup_toggle_chronometer">Live Countdown in Status Pill</string>
+    <string name="setup_toggle_chronometer_desc">Display ticking countdown time directly inside the OnePlus / Android 16+ status chip.</string>
+    <string name="setup_toggle_vibrate">Haptic Pulse on Trigger</string>
+    <string name="setup_toggle_vibrate_desc">Vibrate briefly when a scheduled reminder enters Live Action.</string>
+    <string name="setup_test_button">Test Live Alert Pill Now</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_add_reminder">Create new reminder</string>
+    <string name="cd_complete_task">Mark task completed</string>
+    <string name="cd_toggle_live_pin">Toggle live notification pin</string>
+    <string name="cd_next_pinned">Cycle to next live pinned task</string>
+    <string name="cd_empty_illustration">Status bar live alert clearing into a checkmark</string>
+    <string name="cd_delete_step">Remove checklist step</string>
+    <string name="cd_add_step">Add checklist step</string>
+    <string name="cd_open_settings">Open system settings</string>
+</resources>
