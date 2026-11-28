@@ -6,6 +6,8 @@ import com.example.data.ExpenseCategory
 import com.example.data.ExpenseDao
 import com.example.data.ExpenseEntryEntity
 import com.example.data.LivePinSettings
+import com.example.data.PersonDueDao
+import com.example.data.PersonDueEntity
 import com.example.data.SettingsDataStore
 import com.example.data.formatCompactMoney
 import com.example.data.formatMoney
@@ -18,35 +20,38 @@ import kotlin.math.abs
 
 /**
  * Concrete [ReminderProvider] for the Daily Budget Tracker module.
- * Pushes today's remaining budget, spend progress, overspend warnings, and one-tap quick expense
- * logging buttons into the Live Capsule system without any budget logic hardcoded in the capsule.
+ * Pushes today's remaining budget, spend progress, money remaining to take from people,
+ * overspend warnings, and one-tap quick expense buttons into the Live Capsule system.
  */
 class BudgetTrackerReminderProvider(
     private val expenseDao: ExpenseDao,
+    private val personDueDao: PersonDueDao,
     private val settingsStore: SettingsDataStore
 ) : ReminderProvider {
 
     override val providerId: String = PROVIDER_ID
     override val displayName: String = "Budget"
-    override val description: String = "Live daily spending balance, quick expense buttons & overspend alerts."
+    override val description: String = "Live daily spending balance, people dues to take & overspend alerts."
     override val basePriority: Int = 65
 
     override fun observeCapsuleItem(): Flow<CapsuleItem?> {
         return combine(
             expenseDao.observeRecentExpenses(),
+            personDueDao.observeAllPersonDues(),
             settingsStore.settingsFlow
-        ) { recentExpenses, settings ->
+        ) { recentExpenses, personDues, settings ->
             val todayKey = todayDayKey()
             val todayEntries = recentExpenses.filter { it.dayKey == todayKey }
-            buildCapsuleItem(todayEntries, todayKey, settings)
+            buildCapsuleItem(todayEntries, personDues, todayKey, settings)
         }
     }
 
     override suspend fun getCurrentCapsuleItem(nowMillis: Long): CapsuleItem? {
         val todayKey = todayDayKey(nowMillis)
         val todayEntries = expenseDao.getExpensesForDayOnce(todayKey)
+        val personDues = personDueDao.getAllPersonDuesOnce()
         val settings = settingsStore.getSettingsOnce()
-        return buildCapsuleItem(todayEntries, todayKey, settings)
+        return buildCapsuleItem(todayEntries, personDues, todayKey, settings)
     }
 
     override suspend fun handleAction(action: CapsuleAction) {
@@ -74,6 +79,7 @@ class BudgetTrackerReminderProvider(
 
     private fun buildCapsuleItem(
         todayEntries: List<ExpenseEntryEntity>,
+        personDues: List<PersonDueEntity>,
         todayKey: String,
         settings: LivePinSettings
     ): CapsuleItem {
@@ -84,11 +90,18 @@ class BudgetTrackerReminderProvider(
             spentToday = todayEntries.sumOf { it.amount },
             todayEntries = todayEntries
         )
+        val totalToTake = personDues.sumOf { it.remainingAmount }
         val isOver = summary.isOverBudget
         val spentStr = formatMoney(summary.spentToday, summary.currencySymbol)
         val limitStr = formatMoney(summary.dailyBudget, summary.currencySymbol)
         val remStr = formatMoney(summary.remainingToday.coerceAtLeast(0.0), summary.currencySymbol)
         val compactRem = formatCompactMoney(abs(summary.remainingToday), summary.currencySymbol)
+        val subtitleText = buildString {
+            append("Spent $spentStr of $limitStr (${summary.spentPercent}%)")
+            if (totalToTake > 0.005) {
+                append(" • To take ${formatCompactMoney(totalToTake, summary.currencySymbol)}")
+            }
+        }
 
         val accentColor = when {
             isOver -> Color.parseColor("#EB0028")
@@ -123,7 +136,7 @@ class BudgetTrackerReminderProvider(
             providerId = providerId,
             tabLabel = if (isOver) "Budget !" else "Budget",
             title = if (isOver) strictOverspendHeadline(summary) else "$remStr left today",
-            subtitle = "Spent $spentStr of $limitStr (${summary.spentPercent}% used)",
+            subtitle = subtitleText,
             collapsedStatText = if (isOver) "OVER" else compactRem,
             accentColorArgb = accentColor,
             badgeSymbol = if (isOver) "!" else summary.currencySymbol,

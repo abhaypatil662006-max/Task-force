@@ -88,16 +88,25 @@
                 android:resource="@xml/live_capsule_widget_info" />
         </receiver>
 
-        <!-- Play-compliant NotificationListenerService for auto-logging bank SMS & UPI debit spend -->
-        <service
-            android:name=".budget.TransactionNotificationListenerService"
+        <!-- Zero-permission Share Sheet & Text-Selection instant transaction auto-logger -->
+        <activity
+            android:name=".budget.TransactionShareActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
+            android:label="@string/action_log_spend_livepin"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:label="@string/action_log_spend_livepin">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
-        </service>
+            <intent-filter android:label="@string/action_log_spend_livepin">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,6 +13,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,16 +29,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -63,9 +76,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.AppBackdropStyle
 import com.example.ui.theme.CobaltInfo
 import com.example.ui.theme.ElectricAmber
@@ -639,158 +654,260 @@ data class GlossNavItem(
 )
 
 /**
- * Floating glossy glass navigation dock with spring-animated pill indicators and system nav bar insets.
+ * Floating glossy glass navigation dock with spring-animated pill indicators, system nav bar insets,
+ * and optional one-tap minimize/expand pill mode to reclaim vertical screen space.
  */
 @Composable
 fun FloatingGlossNavBar(
     items: List<GlossNavItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    minimized: Boolean = false,
+    onToggleMinimized: (() -> Unit)? = null
 ) {
     val style = LocalLivePinStyle.current
     val haptic = LocalHapticFeedback.current
+    val dockBackground = if (style.isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFF1F1F2C).copy(alpha = 0.92f),
+                Color(0xFF111119).copy(alpha = 0.95f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color(0xFFF3F3F8).copy(alpha = 0.92f)
+            )
+        )
+    }
+    val dockBorder = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = ((if (style.isDark) 0.28f else 0.9f) * style.glossMultiplier).coerceAtMost(0.95f)),
+            Color.White.copy(alpha = if (style.isDark) 0.08f else 0.35f)
+        )
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 16.dp,
-                    shape = RoundedCornerShape(30.dp),
-                    ambientColor = Color.Black,
-                    spotColor = Color.Black
-                )
-                .clip(RoundedCornerShape(30.dp))
-                .background(
-                    if (style.isDark) {
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF1F1F2C).copy(alpha = 0.92f),
-                                Color(0xFF111119).copy(alpha = 0.95f)
-                            )
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.95f),
-                                Color(0xFFF3F3F8).copy(alpha = 0.92f)
-                            )
-                        )
-                    }
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = ((if (style.isDark) 0.28f else 0.9f) * style.glossMultiplier).coerceAtMost(0.95f)),
-                            Color.White.copy(alpha = if (style.isDark) 0.08f else 0.35f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(30.dp)
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEachIndexed { index, item ->
-                    val selected = index == selectedIndex
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected && style.fluidMotionEnabled) 1.12f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "nav_icon_scale_$index"
-                    )
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            item.activeColor.copy(alpha = if (style.isDark) 0.22f else 0.14f)
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(240),
-                        label = "nav_pill_color_$index"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            item.activeColor
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(220),
-                        label = "nav_content_color_$index"
-                    )
-
+        AnimatedContent(
+            targetState = minimized,
+            transitionSpec = {
+                (fadeIn(tween(200)) + scaleIn(initialScale = 0.90f, animationSpec = tween(200))) togetherWith
+                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.90f, animationSpec = tween(150)))
+            },
+            label = "floating_nav_bar_minimize"
+        ) { isMinimized ->
+            if (isMinimized) {
+                val activeItem = items.getOrNull(selectedIndex) ?: items.firstOrNull()
+                if (activeItem != null) {
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(pillColor)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(
-                                        width = 1.dp,
-                                        color = item.activeColor.copy(alpha = 0.38f),
-                                        shape = RoundedCornerShape(24.dp)
-                                    )
-                                } else {
-                                    Modifier
-                                }
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = RoundedCornerShape(26.dp),
+                                ambientColor = activeItem.activeColor,
+                                spotColor = Color.Black
                             )
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(dockBackground)
+                            .border(
+                                width = 1.dp,
+                                color = activeItem.activeColor.copy(alpha = 0.42f),
+                                shape = RoundedCornerShape(26.dp)
+                            )
+                            .minimumInteractiveComponentSize()
                             .clickable {
                                 if (style.hapticsEnabled) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                                onSelect(index)
+                                onToggleMinimized?.invoke()
                             }
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                            .testTag(item.testTag),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("nav_bar_expand_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BadgedBox(
                             badge = {
-                                if (item.badgeCount > 0) {
+                                if (activeItem.badgeCount > 0) {
                                     Badge(
                                         containerColor = style.accentPrimary,
                                         contentColor = Color.White
                                     ) {
-                                        Text(item.badgeCount.toString())
+                                        Text(activeItem.badgeCount.toString())
                                     }
                                 }
-                            },
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
                             }
                         ) {
                             Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = activeItem.selectedIcon,
+                                contentDescription = activeItem.label,
+                                tint = activeItem.activeColor,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        if (selected) {
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = contentColor,
-                                maxLines = 1,
-                                modifier = Modifier.padding(start = 7.dp)
+                        Text(
+                            text = activeItem.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = activeItem.activeColor,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = stringResource(R.string.cd_expand_nav_bar),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(30.dp),
+                            ambientColor = Color.Black,
+                            spotColor = Color.Black
+                        )
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(dockBackground)
+                        .border(
+                            width = 1.dp,
+                            brush = dockBorder,
+                            shape = RoundedCornerShape(30.dp)
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items.forEachIndexed { index, item ->
+                            val selected = index == selectedIndex
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (selected && style.fluidMotionEnabled) 1.12f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "nav_icon_scale_$index"
                             )
+                            val pillColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    item.activeColor.copy(alpha = if (style.isDark) 0.22f else 0.14f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                animationSpec = tween(240),
+                                label = "nav_pill_color_$index"
+                            )
+                            val contentColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    item.activeColor
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = tween(220),
+                                label = "nav_content_color_$index"
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(pillColor)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(
+                                                width = 1.dp,
+                                                color = item.activeColor.copy(alpha = 0.38f),
+                                                shape = RoundedCornerShape(24.dp)
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable {
+                                        if (style.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onSelect(index)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .testTag(item.testTag),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (item.badgeCount > 0) {
+                                            Badge(
+                                                containerColor = style.accentPrimary,
+                                                contentColor = Color.White
+                                            ) {
+                                                Text(item.badgeCount.toString())
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                if (selected) {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(start = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (onToggleMinimized != null) {
+                            Spacer(Modifier.width(2.dp))
+                            IconButton(
+                                onClick = {
+                                    if (style.hapticsEnabled) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onToggleMinimized()
+                                },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = if (style.isDark) 0.06f else 0.55f))
+                                    .testTag("nav_bar_minimize_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.cd_minimize_nav_bar),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }

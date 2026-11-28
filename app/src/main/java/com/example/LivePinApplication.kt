@@ -33,6 +33,7 @@ class LivePinApplication : Application() {
             context = applicationContext,
             taskDao = database.taskDao(),
             expenseDao = database.expenseDao(),
+            personDueDao = database.personDueDao(),
             settingsStore = settingsStore,
             alarmScheduler = alarmScheduler
         )
@@ -48,6 +49,7 @@ class LivePinApplication : Application() {
         )
         val budgetTrackerProvider = BudgetTrackerReminderProvider(
             expenseDao = database.expenseDao(),
+            personDueDao = database.personDueDao(),
             settingsStore = settingsStore
         )
         countdownTimerProvider = CountdownTimerReminderProvider(applicationContext)

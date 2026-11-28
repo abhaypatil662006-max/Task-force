@@ -37,14 +37,20 @@ class LivePinConverters {
 }
 
 @Database(
-    entities = [ReminderTaskEntity::class, SubTaskEntity::class, ExpenseEntryEntity::class],
-    version = 4,
+    entities = [
+        ReminderTaskEntity::class,
+        SubTaskEntity::class,
+        ExpenseEntryEntity::class,
+        PersonDueEntity::class
+    ],
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(LivePinConverters::class)
 abstract class LivePinDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun expenseDao(): ExpenseDao
+    abstract fun personDueDao(): PersonDueDao
 
     companion object {
         @Volatile
@@ -84,6 +90,24 @@ abstract class LivePinDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS person_dues (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        personName TEXT NOT NULL,
+                        totalAmount REAL NOT NULL,
+                        receivedAmount REAL NOT NULL,
+                        note TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): LivePinDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -91,7 +115,7 @@ abstract class LivePinDatabase : RoomDatabase() {
                     LivePinDatabase::class.java,
                     "livepin_reminders.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

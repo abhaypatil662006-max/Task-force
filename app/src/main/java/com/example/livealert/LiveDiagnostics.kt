@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 data class LiveCapabilitiesStatus(
@@ -22,8 +21,7 @@ data class LiveCapabilitiesStatus(
     val promotedLiveUpdatesAllowed: Boolean,
     val exactAlarmsAllowed: Boolean,
     val batteryUnrestricted: Boolean,
-    val overlayPermissionGranted: Boolean,
-    val notificationListenerGranted: Boolean = false
+    val overlayPermissionGranted: Boolean
 ) {
     val isFullyReadyForLiveAction: Boolean
         get() = notificationsGranted && (!isAndroid16OrHigher || promotedLiveUpdatesAllowed)
@@ -65,10 +63,6 @@ object LiveDiagnostics {
         val powerManager = context.getSystemService(PowerManager::class.java)
         val batteryUnrestricted = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
         val overlayPermissionGranted = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
-        val notificationListenerGranted = runCatching {
-            NotificationManagerCompat.getEnabledListenerPackages(context)
-                .contains(context.packageName)
-        }.getOrDefault(false)
 
         return LiveCapabilitiesStatus(
             sdkInt = sdk,
@@ -79,8 +73,7 @@ object LiveDiagnostics {
             promotedLiveUpdatesAllowed = promotedAllowed,
             exactAlarmsAllowed = exactAlarmsAllowed,
             batteryUnrestricted = batteryUnrestricted,
-            overlayPermissionGranted = overlayPermissionGranted,
-            notificationListenerGranted = notificationListenerGranted
+            overlayPermissionGranted = overlayPermissionGranted
         )
     }
 
@@ -153,11 +146,6 @@ object LiveDiagnostics {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${context.packageName}")
         )
-        launchSafely(context, intent)
-    }
-
-    fun openNotificationListenerSettings(context: Context) {
-        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         launchSafely(context, intent)
     }
 

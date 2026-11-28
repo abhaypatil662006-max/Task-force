@@ -67,6 +67,8 @@ class LiveAlertOverlayController(
     private var currentSnapshot: CapsuleSnapshot = CapsuleSnapshot()
     private var currentSettings: LivePinSettings = LivePinSettings()
     private var localSelectedProviderId: String? = null
+    private var customCollapsedOffsetX: Int = 0
+    private var customCollapsedOffsetY: Int? = null
 
     private var expandedElapsedLabel: TextView? = null
     private var expandedRemainingLabel: TextView? = null
@@ -182,25 +184,20 @@ class LiveAlertOverlayController(
         return null
     }
 
-    private fun getCollapsedPillWidthPx(): Int {
-        val cutout = getTopCutoutRect()
-        return if (cutout != null) {
-            max(dp(182), cutout.width() + dp(112))
-        } else {
-            dp(182)
-        }
+    private fun getMinSafeOverlayTopY(): Int {
+        val statusBarHeight = getStatusBarHeightPx()
+        val cutoutBottom = getTopCutoutRect()?.bottom ?: 0
+        return max(statusBarHeight, cutoutBottom) + dp(4)
     }
 
     private fun createLayoutParams(expanded: Boolean): WindowManager.LayoutParams {
         val dm = context.resources.displayMetrics
         val screenWidthPx = dm.widthPixels
+        val screenHeightPx = dm.heightPixels
         val expandedWidthPx = min(screenWidthPx - dp(24), dp(420))
-        val collapsedWidthPx = getCollapsedPillWidthPx()
-        val pillHeightPx = dp(34)
 
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -210,35 +207,29 @@ class LiveAlertOverlayController(
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val statusBarHeight = getStatusBarHeightPx()
-        val cutout = getTopCutoutRect()
-        val yOffset = if (expanded) {
-            max(statusBarHeight + dp(6), dp(36))
-        } else if (cutout != null) {
-            val cutoutCenterY = (cutout.top + cutout.bottom) / 2
-            max(dp(4), cutoutCenterY - pillHeightPx / 2)
-        } else {
-            max((statusBarHeight - pillHeightPx) / 2, dp(6))
-        }
+        val minSafeTop = getMinSafeOverlayTopY()
+        val maxSafeY = (screenHeightPx - dp(120)).coerceAtLeast(minSafeTop)
+        val collapsedY = (customCollapsedOffsetY ?: minSafeTop).coerceIn(minSafeTop, maxSafeY)
+        val yOffset = if (expanded) minSafeTop else collapsedY
 
         return WindowManager.LayoutParams(
-            if (expanded) expandedWidthPx else collapsedWidthPx,
+            if (expanded) expandedWidthPx else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             flags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
+            x = if (expanded) 0 else customCollapsedOffsetX
             y = yOffset
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            if (expanded && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching {
                     this.flags = this.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                    blurBehindRadius = dp(38)
+                    blurBehindRadius = if (expanded) dp(38) else dp(22)
                 }
             }
         }
@@ -292,7 +283,8 @@ class LiveAlertOverlayController(
     }
 
     /**
-     * Calm, steady collapsed camera pill driven purely by [CapsuleSnapshot.primaryItem].
+     * Compact, translucent frosted liquid-glass floating pill positioned cleanly below the system
+     * status bar (zero overlap with clock, notifications, VoLTE/5G, or battery) and freely draggable.
      */
     private fun buildSteadyCollapsedPill(): View {
         val item = currentSnapshot.primaryItem
@@ -301,50 +293,103 @@ class LiveAlertOverlayController(
         val isUrgent = item?.isUrgent == true || evalProgress?.isOverdue == true
         val accentInt = item?.accentColorArgb ?: Color.parseColor("#00D49E")
 
-        var downY = 0f
-        var handledSwipe = false
+        val ar = Color.red(accentInt)
+        val ag = Color.green(accentInt)
+        val ab = Color.blue(accentInt)
+        val tintR = (20 + (ar * 0.18f).toInt()).coerceAtMost(255)
+        val tintG = (20 + (ag * 0.18f).toInt()).coerceAtMost(255)
+        val tintB = (28 + (ab * 0.18f).toInt()).coerceAtMost(255)
+
+        val baseGlass = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            if (isUrgent) {
+                intArrayOf(Color.argb(214, 78, 16, 28), Color.argb(204, 44, 10, 18))
+            } else {
+                intArrayOf(Color.argb(198, tintR, tintG, tintB), Color.argb(192, 14, 14, 22))
+            }
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(100).toFloat()
+            setStroke(
+                dp(1),
+                if (isUrgent) Color.argb(185, 255, 78, 106) else Color.argb(92, 255, 255, 255)
+            )
+        }
+        val sheenLayer = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(56, 255, 255, 255), Color.TRANSPARENT)
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(100).toFloat()
+        }
+
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var isDragging = false
+        val dragSlopPx = dp(10)
 
         val pill = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = FrameLayout.LayoutParams(getCollapsedPillWidthPx(), dp(34))
-            setPadding(dp(6), dp(4), dp(8), dp(4))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(100).toFloat()
-                setColor(Color.BLACK)
-                setStroke(
-                    dp(1),
-                    if (isUrgent) Color.argb(156, 255, 59, 86) else Color.argb(46, 255, 255, 255)
-                )
-            }
-            elevation = dp(8).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(32)
+            )
+            setPadding(dp(5), dp(3), dp(8), dp(3))
+            background = LayerDrawable(arrayOf(baseGlass, sheenLayer))
+            elevation = dp(10).toFloat()
             isClickable = true
             isFocusable = false
-            contentDescription = "Expand LivePin command card"
+            contentDescription = "Expand or drag LivePin capsule"
             setOnTouchListener { _, event ->
+                val params = this@LiveAlertOverlayController.layoutParams ?: return@setOnTouchListener false
+                val container = rootContainer ?: return@setOnTouchListener false
+                val wm = windowManager ?: return@setOnTouchListener false
+                val dm = context.resources.displayMetrics
+
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        downY = event.rawY
-                        handledSwipe = false
-                        false
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = params.x
+                        startY = params.y
+                        isDragging = false
+                        true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (!handledSwipe && event.rawY - downY > dp(18)) {
-                            handledSwipe = true
-                            toggleExpanded(expand = true)
-                            true
-                        } else {
-                            false
+                        val dx = (event.rawX - downRawX).toInt()
+                        val dy = (event.rawY - downRawY).toInt()
+                        if (!isDragging && (abs(dx) > dragSlopPx || abs(dy) > dragSlopPx)) {
+                            isDragging = true
                         }
+                        if (isDragging) {
+                            val maxAbsX = ((dm.widthPixels - width).coerceAtLeast(0)) / 2 - dp(6)
+                            val minY = getMinSafeOverlayTopY()
+                            val maxY = (dm.heightPixels - dp(110)).coerceAtLeast(minY)
+                            val nextX = (startX + dx).coerceIn(-maxAbsX.coerceAtLeast(0), maxAbsX.coerceAtLeast(0))
+                            val nextY = (startY + dy).coerceIn(minY, maxY)
+                            params.x = nextX
+                            params.y = nextY
+                            customCollapsedOffsetX = nextX
+                            customCollapsedOffsetY = nextY
+                            runCatching { wm.updateViewLayout(container, params) }
+                        }
+                        true
                     }
-                    else -> handledSwipe
+                    MotionEvent.ACTION_UP -> {
+                        if (!isDragging) {
+                            toggleExpanded(expand = true)
+                        }
+                        true
+                    }
+                    else -> false
                 }
             }
-            setOnClickListener { toggleExpanded(expand = true) }
         }
 
-        // Left: Generic steady circular emblem
+        // Left: Steady circular emblem
         val badgeView = CircularEmblemView(
             context = context,
             primaryColor = accentInt,
@@ -355,8 +400,24 @@ class LiveAlertOverlayController(
         }
         pill.addView(badgeView)
 
-        // Center spacer cleanly framing front punch-hole camera cutout
-        pill.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        // Compact title / label snippet (max 76dp) so pill stays sleek & narrow with zero overlap
+        val compactTitle = TextView(context).apply {
+            text = item?.title?.take(14) ?: "LivePin"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(82)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(7)
+                marginEnd = dp(7)
+            }
+        }
+        pill.addView(compactTitle)
 
         // Right: User's chosen steady indicator driven by CapsuleItem
         when (currentSettings.capsuleRightStyle) {
@@ -373,8 +434,8 @@ class LiveAlertOverlayController(
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = dp(50).toFloat()
-                        setColor(if (isUrgent) Color.argb(95, 235, 0, 40) else Color.argb(36, 255, 255, 255))
-                        setStroke(dp(1), if (isUrgent) Color.argb(150, 255, 80, 108) else Color.argb(46, 255, 255, 255))
+                        setColor(if (isUrgent) Color.argb(105, 235, 0, 40) else Color.argb(42, 255, 255, 255))
+                        setStroke(dp(1), if (isUrgent) Color.argb(160, 255, 80, 108) else Color.argb(54, 255, 255, 255))
                     }
                 }
                 collapsedStatTextView = statText

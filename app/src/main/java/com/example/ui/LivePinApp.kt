@@ -1,6 +1,8 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -75,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.capsule.CapsuleNavigationTarget
 import com.example.data.TaskWithSubTasks
+import com.example.data.formatMoney
 import com.example.ui.components.AmbientAuroraBackdrop
 import com.example.ui.components.BackdropPickerSheet
 import com.example.ui.components.DynamicCameraCapsule
@@ -91,6 +94,7 @@ import com.example.ui.theme.LocalLivePinStyle
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SignalCrimsonBright
 import com.example.widget.LiveCapsuleWidgetProvider
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,9 +131,17 @@ private fun LivePinAppContent(
     val scope = rememberCoroutineScope()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.LIVE) }
+    var navBarMinimized by rememberSaveable { mutableStateOf(false) }
     var showEditorSheet by remember { mutableStateOf(false) }
     var showBackdropSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskWithSubTasks?>(null) }
+
+    val readClipboardText: () -> String? = {
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull()
+    }
 
     val backdropPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -190,6 +202,24 @@ private fun LivePinAppContent(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshDiagnostics(context)
+        scope.launch {
+            delay(250L)
+            val clipText = readClipboardText()
+            viewModel.checkClipboardForTransaction(
+                clipboardText = clipText,
+                autoTrackEnabled = uiState.settings.autoTrackTransactionMessages
+            ) { result ->
+                val currency = uiState.dailySpendSummary.currencySymbol
+                val msg = if (result.logged.size == 1) {
+                    val item = result.logged.first()
+                    "Auto-logged ${formatMoney(item.amount, currency)} (${item.merchant})"
+                } else {
+                    val total = result.logged.sumOf { it.amount }
+                    "Auto-logged ${result.logged.size} spends (${formatMoney(total, currency)})"
+                }
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -362,7 +392,9 @@ private fun LivePinAppContent(
                                 selectedIndex = currentTab.ordinal,
                                 onSelect = { idx ->
                                     currentTab = AppTab.entries[idx]
-                                }
+                                },
+                                minimized = navBarMinimized,
+                                onToggleMinimized = { navBarMinimized = !navBarMinimized }
                             )
                         }
                     },
@@ -504,9 +536,9 @@ private fun LivePinAppContent(
 
                                     AppTab.MONEY -> DailyMoneyScreen(
                                         summary = uiState.dailySpendSummary,
+                                        peopleDuesSummary = uiState.peopleDuesSummary,
                                         pinDailyBudgetLive = uiState.settings.pinDailyBudgetLive,
                                         autoTrackTransactionMessages = uiState.settings.autoTrackTransactionMessages,
-                                        notificationListenerGranted = uiState.capabilities?.notificationListenerGranted == true,
                                         onAddExpense = { amount, title, category ->
                                             viewModel.addExpense(amount, title, category)
                                         },
@@ -525,16 +557,86 @@ private fun LivePinAppContent(
                                         },
                                         onTogglePinBudgetLive = viewModel::setPinDailyBudgetLive,
                                         onToggleAutoTrackTransactions = viewModel::setAutoTrackTransactionMessages,
-                                        onImportTransactionMessage = { rawMsg, onResult ->
-                                            viewModel.importTransactionMessage(rawMsg) { parsed ->
-                                                onResult(parsed)
-                                                if (parsed != null) {
-                                                    scope.launch {
-                                                        snackbarHostState.showSnackbar(
-                                                            "Auto-logged ${uiState.dailySpendSummary.currencySymbol}${parsed.amount.toInt()} (${parsed.merchant})"
-                                                        )
+                                        onImportTransactionMessages = { rawBlock, onResult ->
+                                            viewModel.importTransactionMessages(rawBlock) { result ->
+                                                onResult(result)
+                                                if (result.logged.isNotEmpty()) {
+                                                    val currency = uiState.dailySpendSummary.currencySymbol
+                                                    val msg = if (result.logged.size == 1) {
+                                                        val first = result.logged.first()
+                                                        "Auto-logged ${formatMoney(first.amount, currency)} (${first.merchant})"
+                                                    } else {
+                                                        val total = result.logged.sumOf { it.amount }
+                                                        "Auto-logged ${result.logged.size} spends (${formatMoney(total, currency)})"
                                                     }
+                                                    scope.launch { snackbarHostState.showSnackbar(msg) }
                                                 }
+                                            }
+                                        },
+                                        onReadClipboardTransaction = {
+                                            val clip = readClipboardText()?.trim().orEmpty()
+                                            if (clip.isBlank()) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Clipboard is empty — copy a bank SMS or UPI alert first.")
+                                                }
+                                            } else {
+                                                viewModel.importTransactionMessages(clip) { result ->
+                                                    val currency = uiState.dailySpendSummary.currencySymbol
+                                                    val feedback = when {
+                                                        result.logged.size == 1 -> {
+                                                            val first = result.logged.first()
+                                                            "Logged ${formatMoney(first.amount, currency)} (${first.merchant})"
+                                                        }
+                                                        result.logged.size > 1 -> {
+                                                            val total = result.logged.sumOf { it.amount }
+                                                            "Logged ${result.logged.size} spends (${formatMoney(total, currency)})"
+                                                        }
+                                                        result.skippedDuplicates > 0 -> {
+                                                            "Already logged today (${result.skippedDuplicates} duplicate skipped)."
+                                                        }
+                                                        else -> {
+                                                            "No debit transaction found in clipboard."
+                                                        }
+                                                    }
+                                                    scope.launch { snackbarHostState.showSnackbar(feedback) }
+                                                }
+                                            }
+                                        },
+                                        onAddPersonDue = { name, amount, note, alsoLogToday ->
+                                            viewModel.addPersonDue(name, amount, note, alsoLogToday)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "Added ${formatMoney(amount, uiState.dailySpendSummary.currencySymbol)} to take from $name"
+                                                )
+                                            }
+                                        },
+                                        onRecordPersonPayment = { id, receivedDelta ->
+                                            viewModel.recordPersonPayment(id, receivedDelta)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "Recorded ${formatMoney(receivedDelta, uiState.dailySpendSummary.currencySymbol)} taken back"
+                                                )
+                                            }
+                                        },
+                                        onAddMoreSpentOnPerson = { id, amount, note, alsoLogToday ->
+                                            viewModel.addMoreSpentOnPerson(id, amount, note, alsoLogToday)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "Added ${formatMoney(amount, uiState.dailySpendSummary.currencySymbol)} spent"
+                                                )
+                                            }
+                                        },
+                                        onSettlePersonDue = { id ->
+                                            viewModel.settlePersonDue(id)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Marked as fully settled")
+                                            }
+                                        },
+                                        onDeletePersonDue = viewModel::deletePersonDue,
+                                        onClearSettledPersonDues = {
+                                            viewModel.clearSettledPersonDues()
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Cleared settled entries")
                                             }
                                         }
                                     )

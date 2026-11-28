@@ -17,6 +17,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -43,11 +44,15 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -95,6 +100,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TaskPriority
@@ -150,6 +156,8 @@ fun LiveTasksScreen(
     var quickPinLive by rememberSaveable { mutableStateOf(true) }
     var quickDueAtMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var quickPriority by rememberSaveable { mutableStateOf(TaskPriority.MEDIUM) }
+    var quickAddMinimized by rememberSaveable { mutableStateOf(false) }
+    var monthlyBudgetMinimized by rememberSaveable { mutableStateOf(false) }
 
     var showQuickDatePicker by remember { mutableStateOf(false) }
     var showQuickTimePicker by remember { mutableStateOf(false) }
@@ -257,27 +265,108 @@ fun LiveTasksScreen(
             }
         }
 
-        // Glossy Quick-Add Composer with TextField + Optional Date/Time Picker
+        // Glossy Quick-Add Composer (Collapsible to 1-line bar)
         GlossyGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = if (quickAddMinimized) 6.dp else 10.dp),
             accentGlow = if (quickTaskTitle.isNotBlank()) {
                 style.accentBright
             } else if (quickPinLive) {
-                style.accentPrimary.copy(alpha = 0.65f)
+                style.accentPrimary.copy(alpha = if (quickAddMinimized) 0.45f else 0.65f)
             } else {
                 Color.Transparent
             },
             borderWidth = if (quickTaskTitle.isNotBlank()) 1.4.dp else 1.dp,
-            elevation = 8.dp
+            elevation = if (quickAddMinimized) 5.dp else 8.dp,
+            onClick = if (quickAddMinimized) {
+                { quickAddMinimized = false }
+            } else {
+                null
+            }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 10.dp, vertical = if (quickAddMinimized) 6.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (quickAddMinimized) 0.dp else 8.dp)
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(style.accentPrimary.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = style.accentBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = if (quickAddMinimized) {
+                                if (quickTaskTitle.isNotBlank()) "Draft: $quickTaskTitle" else "Quick Pin Reminder…"
+                            } else {
+                                "QUICK PIN"
+                            },
+                            style = if (quickAddMinimized) {
+                                MaterialTheme.typography.titleSmall
+                            } else {
+                                MaterialTheme.typography.labelMedium
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (quickAddMinimized) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                style.accentBright
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (style.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            quickAddMinimized = !quickAddMinimized
+                        },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag(if (quickAddMinimized) "quick_add_expand_button" else "quick_add_minimize_button")
+                    ) {
+                        Icon(
+                            imageVector = if (quickAddMinimized) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                            contentDescription = stringResource(
+                                if (quickAddMinimized) R.string.cd_expand_section else R.string.cd_minimize_section
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = !quickAddMinimized,
+                    enter = fadeIn(tween(180)) + expandVertically(),
+                    exit = fadeOut(tween(140)) + shrinkVertically()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -517,6 +606,8 @@ fun LiveTasksScreen(
                         )
                     }
                 }
+                    }
+                }
             }
         }
 
@@ -529,13 +620,16 @@ fun LiveTasksScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(if (style.isCompact) 10.dp else 14.dp)
         ) {
-            // Monthly Spending vs. Budget Dashboard Card
+            // Monthly Spending vs. Budget Dashboard Card (Collapsible)
             item(key = "monthly_budget_dashboard") {
                 MonthlyBudgetDashboardCard(
                     summary = uiState.monthlySpendSummary,
+                    peopleDuesSummary = uiState.peopleDuesSummary,
                     onOpenMoneyTab = onOpenMoneyTab,
                     onQuickLogExpense = onQuickLogExpense,
-                    onUpdateMonthlyBudget = onUpdateMonthlyBudget
+                    onUpdateMonthlyBudget = onUpdateMonthlyBudget,
+                    minimized = monthlyBudgetMinimized,
+                    onToggleMinimized = { monthlyBudgetMinimized = !monthlyBudgetMinimized }
                 )
             }
 
@@ -599,6 +693,33 @@ fun LiveTasksScreen(
                             selectedLabelColor = style.accentBright
                         ),
                         modifier = Modifier.testTag("filter_scheduled_chip")
+                    )
+
+                    val allCardsMinimized = quickAddMinimized && monthlyBudgetMinimized
+                    FilterChip(
+                        selected = allCardsMinimized,
+                        onClick = {
+                            if (style.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            val next = !allCardsMinimized
+                            quickAddMinimized = next
+                            monthlyBudgetMinimized = next
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (allCardsMinimized) Icons.Rounded.UnfoldMore else Icons.Rounded.UnfoldLess,
+                                contentDescription = null,
+                                tint = if (allCardsMinimized) style.accentBright else ElectricAmber,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = { Text(if (allCardsMinimized) "Expand Cards" else "Minimize") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = style.accentPrimary.copy(alpha = 0.22f),
+                            selectedLabelColor = style.accentBright
+                        ),
+                        modifier = Modifier.testTag("home_toggle_minimize_cards_chip")
                     )
 
                     FilterChip(

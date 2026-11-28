@@ -12,10 +12,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
+data class TransactionImportResult(
+    val logged: List<ParsedTransaction>,
+    val skippedDuplicates: Int
+)
+
 class TaskRepository(
     private val context: Context,
     private val taskDao: TaskDao,
     private val expenseDao: ExpenseDao,
+    private val personDueDao: PersonDueDao,
     private val settingsStore: SettingsDataStore,
     private val alarmScheduler: ReminderAlarmScheduler
 ) {
@@ -23,6 +29,7 @@ class TaskRepository(
     val completedTasks: Flow<List<TaskWithSubTasks>> = taskDao.observeCompletedTasks()
     val completedCount: Flow<Int> = taskDao.observeCompletedCount()
     val recentExpenses: Flow<List<ExpenseEntryEntity>> = expenseDao.observeRecentExpenses()
+    val personDues: Flow<List<PersonDueEntity>> = personDueDao.observeAllPersonDues()
     val settings: Flow<LivePinSettings> = settingsStore.settingsFlow
 
     fun observeExpensesForMonth(monthPrefix: String): Flow<List<ExpenseEntryEntity>> {
@@ -283,6 +290,114 @@ class TaskRepository(
         syncLiveNotificationBar()
     }
 
+    suspend fun addPersonDue(
+        personName: String,
+        amount: Double,
+        note: String = "",
+        alsoLogExpenseToday: Boolean = false
+    ) {
+        val cleanName = personName.trim()
+        if (cleanName.isEmpty() || amount <= 0.0) return
+        val cleanNote = note.trim()
+        val now = System.currentTimeMillis()
+        personDueDao.insertPersonDue(
+            PersonDueEntity(
+                personName = cleanName,
+                totalAmount = amount,
+                receivedAmount = 0.0,
+                note = cleanNote,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+        )
+        if (alsoLogExpenseToday) {
+            val expenseTitle = if (cleanNote.isNotEmpty()) "$cleanName • $cleanNote" else "Paid for $cleanName"
+            expenseDao.insertExpense(
+                ExpenseEntryEntity(
+                    title = expenseTitle,
+                    amount = amount,
+                    category = ExpenseCategory.OTHER,
+                    note = "To take from $cleanName",
+                    dayKey = todayDayKey(now),
+                    createdAtMillis = now
+                )
+            )
+        }
+        syncLiveNotificationBar()
+    }
+
+    suspend fun recordPersonPayment(id: Long, receivedDelta: Double) {
+        if (receivedDelta <= 0.0) return
+        val current = personDueDao.getPersonDueById(id) ?: return
+        val nextReceived = (current.receivedAmount + receivedDelta).coerceAtMost(current.totalAmount)
+        personDueDao.updatePersonDue(
+            current.copy(
+                receivedAmount = nextReceived,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        syncLiveNotificationBar()
+    }
+
+    suspend fun addMoreSpentOnPerson(
+        id: Long,
+        additionalAmount: Double,
+        noteAppend: String = "",
+        alsoLogExpenseToday: Boolean = false
+    ) {
+        if (additionalAmount <= 0.0) return
+        val current = personDueDao.getPersonDueById(id) ?: return
+        val cleanAppend = noteAppend.trim()
+        val nextNote = when {
+            cleanAppend.isEmpty() -> current.note
+            current.note.isBlank() -> cleanAppend
+            else -> "${current.note}, $cleanAppend"
+        }
+        val now = System.currentTimeMillis()
+        personDueDao.updatePersonDue(
+            current.copy(
+                totalAmount = current.totalAmount + additionalAmount,
+                note = nextNote,
+                updatedAtMillis = now
+            )
+        )
+        if (alsoLogExpenseToday) {
+            val expenseTitle = if (cleanAppend.isNotEmpty()) "${current.personName} • $cleanAppend" else "Paid for ${current.personName}"
+            expenseDao.insertExpense(
+                ExpenseEntryEntity(
+                    title = expenseTitle,
+                    amount = additionalAmount,
+                    category = ExpenseCategory.OTHER,
+                    note = "To take from ${current.personName}",
+                    dayKey = todayDayKey(now),
+                    createdAtMillis = now
+                )
+            )
+        }
+        syncLiveNotificationBar()
+    }
+
+    suspend fun settlePersonDue(id: Long) {
+        val current = personDueDao.getPersonDueById(id) ?: return
+        personDueDao.updatePersonDue(
+            current.copy(
+                receivedAmount = current.totalAmount,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        syncLiveNotificationBar()
+    }
+
+    suspend fun deletePersonDue(id: Long) {
+        personDueDao.deletePersonDueById(id)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun clearSettledPersonDues() {
+        personDueDao.clearSettledDues()
+        syncLiveNotificationBar()
+    }
+
     suspend fun setDailyBudget(amount: Double, currencySymbol: String) {
         settingsStore.setDailyBudgetAmount(amount)
         settingsStore.setCurrencySymbol(currencySymbol)
@@ -303,18 +418,63 @@ class TaskRepository(
     }
 
     suspend fun importTransactionMessage(rawMessage: String): ParsedTransaction? {
-        val parsed = TransactionMessageParser.parseDebitTransaction(
-            title = null,
-            body = rawMessage,
-            packageName = "manual.sms"
-        ) ?: return null
-        addExpense(
-            amount = parsed.amount,
-            title = parsed.merchant,
-            category = parsed.category,
-            note = "Auto (${parsed.sourceLabel})"
+        return importTransactionMessages(rawMessage).logged.firstOrNull()
+    }
+
+    suspend fun importTransactionMessages(rawBlock: String): TransactionImportResult {
+        val parsedList = TransactionMessageParser.parseMultipleDebitTransactions(rawBlock)
+        if (parsedList.isEmpty()) {
+            return TransactionImportResult(logged = emptyList(), skippedDuplicates = 0)
+        }
+
+        val now = System.currentTimeMillis()
+        val todayKey = todayDayKey(now)
+        val existingToday = expenseDao.getExpensesForDayOnce(todayKey).toMutableList()
+        val newlyLogged = mutableListOf<ParsedTransaction>()
+        var skippedDuplicates = 0
+
+        for (txn in parsedList) {
+            val isDuplicate = existingToday.any { existing ->
+                val sameRef = !txn.referenceId.isNullOrBlank() &&
+                    existing.note.contains(txn.referenceId, ignoreCase = true)
+                val sameAmountAndMerchant = kotlin.math.abs(existing.amount - txn.amount) < 0.01 &&
+                    existing.title.equals(txn.merchant, ignoreCase = true) &&
+                    kotlin.math.abs(now - existing.createdAtMillis) <= 300_000L
+                sameRef || sameAmountAndMerchant
+            }
+
+            if (isDuplicate) {
+                skippedDuplicates += 1
+                continue
+            }
+
+            val note = buildString {
+                append("Auto (${txn.sourceLabel})")
+                if (!txn.referenceId.isNullOrBlank()) {
+                    append(" #${txn.referenceId.takeLast(6)}")
+                }
+            }
+            val entry = ExpenseEntryEntity(
+                title = txn.merchant,
+                amount = txn.amount,
+                category = txn.category,
+                note = note,
+                dayKey = todayKey,
+                createdAtMillis = now
+            )
+            expenseDao.insertExpense(entry)
+            existingToday.add(0, entry)
+            newlyLogged += txn
+        }
+
+        if (newlyLogged.isNotEmpty()) {
+            syncLiveNotificationBar()
+        }
+
+        return TransactionImportResult(
+            logged = newlyLogged,
+            skippedDuplicates = skippedDuplicates
         )
-        return parsed
     }
 
     suspend fun setCapsuleRightStyle(style: CapsuleRightStyle) {

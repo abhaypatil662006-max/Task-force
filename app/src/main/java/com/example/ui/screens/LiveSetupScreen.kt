@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Widgets
@@ -539,22 +538,12 @@ fun LiveSetupScreen(
 
                 CapabilityRow(
                     icon = Icons.Rounded.PictureInPictureAlt,
-                    title = "Top-Center Live Alert Pill (Home Screen)",
-                    description = "Displays the floating camera-cutout black pill & frosted expanded card over your Home Screen and other apps.",
+                    title = "Floating Live Alert Pill (Home Screen)",
+                    description = "Displays the sleek draggable frosted pill cleanly below the status bar without overlapping icons.",
                     isEnabled = capabilities?.overlayPermissionGranted == true,
                     actionLabel = "Enable",
                     testTag = "perm_overlay_action",
                     onAction = { LiveDiagnostics.openOverlayPermissionSettings(context) }
-                )
-
-                CapabilityRow(
-                    icon = Icons.Rounded.Sms,
-                    title = "Transaction Message Reader (Auto Budget)",
-                    description = "Reads incoming bank SMS & UPI payment notifications on-device to automatically deduct daily spend.",
-                    isEnabled = capabilities?.notificationListenerGranted == true,
-                    actionLabel = "Allow",
-                    testTag = "perm_txn_listener_action",
-                    onAction = { LiveDiagnostics.openNotificationListenerSettings(context) }
                 )
 
                 CapabilityRow(
@@ -621,8 +610,8 @@ fun LiveSetupScreen(
             ) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     SettingsToggleRow(
-                        title = "Floating Camera Live Alert Pill",
-                        description = "Show the interactive top-center black pill and frosted card on your Home Screen whenever tasks are pinned.",
+                        title = "Floating Live Alert Pill",
+                        description = "Show the compact draggable frosted pill and expandable card cleanly below the status bar whenever tasks or budget are pinned.",
                         checked = settings.floatingIslandOverlayEnabled,
                         testTag = "toggle_floating_overlay",
                         onCheckedChange = { enabled ->
@@ -640,8 +629,8 @@ fun LiveSetupScreen(
                         onCheckedChange = onTogglePinDailyBudgetLive
                     )
                     SettingsToggleRow(
-                        title = "Auto-Log Spend From Bank & UPI Alerts",
-                        description = "Automatically detect debit amounts from SMS, GPay, PhonePe, and Paytm notifications on-device.",
+                        title = "Auto-Log Copied Bank & UPI SMS",
+                        description = "Auto-detect copied bank SMS / UPI alerts when opening LivePin (zero sensitive permissions; also works via Share → LivePin).",
                         checked = settings.autoTrackTransactionMessages,
                         testTag = "toggle_setup_auto_track_txn",
                         onCheckedChange = onToggleAutoTrackTransactions

@@ -109,6 +109,24 @@
     <string name="widget_cd_complete_next">Mark next queued task completed</string>
     <string name="widget_preview_budget_title">₹650 left today</string>
     <string name="widget_preview_budget_stat">35% used</string>
+    <string name="action_log_spend_livepin">Log Spend to LivePin</string>
+    <string name="cd_minimize_section">Minimize section</string>
+    <string name="cd_expand_section">Expand section</string>
+    <string name="cd_minimize_nav_bar">Minimize bottom navigation tabs</string>
+    <string name="cd_expand_nav_bar">Expand bottom navigation tabs</string>
+
+    <!-- People Money Ledger (Spent & Remaining to Take) -->
+    <string name="people_dues_title">People &amp; Money To Take</string>
+    <string name="people_dues_spent_label">SPENT ON PEOPLE</string>
+    <string name="people_dues_taken_label">TAKEN BACK</string>
+    <string name="people_dues_remaining_label">REMAINING TO TAKE</string>
+    <string name="people_dues_add_action">Add Person</string>
+    <string name="people_dues_received_action">Got Paid</string>
+    <string name="people_dues_add_more_action">+ Spend</string>
+    <string name="people_dues_settle_action">Settled</string>
+    <string name="people_dues_empty_title">No pending money to take</string>
+    <string name="people_dues_empty_subtitle">Track money you spent for friends or family and see how much is remaining to be taken back.</string>
+    <string name="cd_delete_person_due">Delete person money entry</string>
 
     <!-- Accessibility Content Descriptions -->
     <string name="cd_add_reminder">Create new reminder</string>

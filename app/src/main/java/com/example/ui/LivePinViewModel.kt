@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.budget.ParsedTransaction
+import com.example.budget.TransactionMessageParser
 import com.example.capsule.CapsuleAction
 import com.example.capsule.CapsuleSnapshot
 import com.example.capsule.LiveCapsuleRegistry
@@ -17,10 +18,13 @@ import com.example.data.ExpenseCategory
 import com.example.data.ExpenseEntryEntity
 import com.example.data.LivePinSettings
 import com.example.data.MonthlySpendSummary
+import com.example.data.PeopleDuesSummary
+import com.example.data.PersonDueEntity
 import com.example.data.TaskCategory
 import com.example.data.TaskPriority
 import com.example.data.TaskRepository
 import com.example.data.TaskWithSubTasks
+import com.example.data.TransactionImportResult
 import com.example.data.WeeklySpendBucket
 import com.example.data.currentMonthKey
 import com.example.data.formatMonthLabel
@@ -65,6 +69,7 @@ data class LivePinUiState(
     val capabilities: LiveCapabilitiesStatus? = null,
     val dailySpendSummary: DailySpendSummary = DailySpendSummary(),
     val monthlySpendSummary: MonthlySpendSummary = MonthlySpendSummary(),
+    val peopleDuesSummary: PeopleDuesSummary = PeopleDuesSummary(),
     val capsuleSnapshot: CapsuleSnapshot = CapsuleSnapshot()
 ) {
     val livePinnedTasks: List<TaskWithSubTasks>
@@ -89,6 +94,7 @@ class LivePinViewModel(
 
     private val selectedFilter = MutableStateFlow(TaskFilter.ALL_ACTIVE)
     private val capabilitiesFlow = MutableStateFlow<LiveCapabilitiesStatus?>(null)
+    private var lastClipboardTextHash: Int? = null
 
     private val tickerFlow = flow {
         while (true) {
@@ -112,7 +118,8 @@ class LivePinViewModel(
         capabilitiesFlow,
         repository.recentExpenses,
         currentMonthExpensesFlow,
-        capsuleRegistry.observeSnapshot()
+        capsuleRegistry.observeSnapshot(),
+        repository.personDues
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val settings = values[2] as LivePinSettings
@@ -122,6 +129,8 @@ class LivePinViewModel(
         @Suppress("UNCHECKED_CAST")
         val monthExpenses = values[7] as List<ExpenseEntryEntity>
         val capsuleSnapshot = values[8] as CapsuleSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val personDues = values[9] as List<PersonDueEntity>
         val todayKey = todayDayKey(nowMillis)
         val todayEntries = allExpenses.filter { it.dayKey == todayKey }
         val history = buildRecentHistory(allExpenses, todayKey)
@@ -138,6 +147,10 @@ class LivePinViewModel(
             settings = settings,
             nowMillis = nowMillis
         )
+        val peopleSummary = PeopleDuesSummary(
+            currencySymbol = settings.currencySymbol,
+            entries = personDues
+        )
         @Suppress("UNCHECKED_CAST")
         LivePinUiState(
             activeTasks = values[0] as List<TaskWithSubTasks>,
@@ -148,6 +161,7 @@ class LivePinViewModel(
             capabilities = values[5] as LiveCapabilitiesStatus?,
             dailySpendSummary = spendSummary,
             monthlySpendSummary = monthlySummary,
+            peopleDuesSummary = peopleSummary,
             capsuleSnapshot = capsuleSnapshot
         )
     }.stateIn(
@@ -424,6 +438,44 @@ class LivePinViewModel(
         viewModelScope.launch { repository.clearTodayExpenses() }
     }
 
+    fun addPersonDue(
+        personName: String,
+        amount: Double,
+        note: String = "",
+        alsoLogExpenseToday: Boolean = false
+    ) {
+        viewModelScope.launch {
+            repository.addPersonDue(personName, amount, note, alsoLogExpenseToday)
+        }
+    }
+
+    fun recordPersonPayment(id: Long, receivedDelta: Double) {
+        viewModelScope.launch { repository.recordPersonPayment(id, receivedDelta) }
+    }
+
+    fun addMoreSpentOnPerson(
+        id: Long,
+        additionalAmount: Double,
+        noteAppend: String = "",
+        alsoLogExpenseToday: Boolean = false
+    ) {
+        viewModelScope.launch {
+            repository.addMoreSpentOnPerson(id, additionalAmount, noteAppend, alsoLogExpenseToday)
+        }
+    }
+
+    fun settlePersonDue(id: Long) {
+        viewModelScope.launch { repository.settlePersonDue(id) }
+    }
+
+    fun deletePersonDue(id: Long) {
+        viewModelScope.launch { repository.deletePersonDue(id) }
+    }
+
+    fun clearSettledPersonDues() {
+        viewModelScope.launch { repository.clearSettledPersonDues() }
+    }
+
     fun setDailyBudget(amount: Double, currencySymbol: String) {
         viewModelScope.launch { repository.setDailyBudget(amount, currencySymbol) }
     }
@@ -447,6 +499,41 @@ class LivePinViewModel(
         viewModelScope.launch {
             val parsed = repository.importTransactionMessage(rawMessage)
             onResult(parsed)
+        }
+    }
+
+    fun importTransactionMessages(
+        rawBlock: String,
+        onResult: (TransactionImportResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = repository.importTransactionMessages(rawBlock)
+            onResult(result)
+        }
+    }
+
+    /**
+     * Checks clipboard text once per unique copied string. If auto-track is enabled and it contains
+     * a debit SMS/UPI message, logs it automatically and invokes [onAutoLogged].
+     */
+    fun checkClipboardForTransaction(
+        clipboardText: String?,
+        autoTrackEnabled: Boolean,
+        onAutoLogged: (TransactionImportResult) -> Unit
+    ) {
+        if (!autoTrackEnabled) return
+        val clean = clipboardText?.trim().orEmpty()
+        if (clean.length < 10) return
+        val hash = clean.hashCode()
+        if (lastClipboardTextHash == hash) return
+        if (TransactionMessageParser.parseMultipleDebitTransactions(clean).isEmpty()) return
+
+        lastClipboardTextHash = hash
+        viewModelScope.launch {
+            val result = repository.importTransactionMessages(clean)
+            if (result.logged.isNotEmpty()) {
+                onAutoLogged(result)
+            }
         }
     }
 

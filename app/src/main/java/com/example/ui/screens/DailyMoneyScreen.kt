@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
@@ -88,7 +89,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -96,16 +96,18 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.budget.ParsedTransaction
 import com.example.data.DailySpendSummary
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseEntryEntity
+import com.example.data.PeopleDuesSummary
+import com.example.data.TransactionImportResult
+import com.example.data.formatCompactMoney
 import com.example.data.formatMoney
 import com.example.data.strictOverspendHeadline
 import com.example.data.strictOverspendWarning
-import com.example.livealert.LiveDiagnostics
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.components.LiquidProgressBar
+import com.example.ui.components.PeopleDuesSection
 import com.example.ui.components.springPressScale
 import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -121,19 +123,25 @@ import kotlin.math.abs
 @Composable
 fun DailyMoneyScreen(
     summary: DailySpendSummary,
+    peopleDuesSummary: PeopleDuesSummary,
     pinDailyBudgetLive: Boolean,
     autoTrackTransactionMessages: Boolean,
-    notificationListenerGranted: Boolean,
     onAddExpense: (amount: Double, title: String, category: ExpenseCategory) -> Unit,
     onDeleteExpense: (Long) -> Unit,
     onClearToday: () -> Unit,
     onUpdateBudget: (amount: Double, currencySymbol: String) -> Unit,
     onTogglePinBudgetLive: (Boolean) -> Unit,
     onToggleAutoTrackTransactions: (Boolean) -> Unit,
-    onImportTransactionMessage: (rawMessage: String, onResult: (ParsedTransaction?) -> Unit) -> Unit,
+    onReadClipboardTransaction: () -> Unit,
+    onImportTransactionMessages: (rawBlock: String, onResult: (TransactionImportResult) -> Unit) -> Unit,
+    onAddPersonDue: (personName: String, amount: Double, note: String, alsoLogToday: Boolean) -> Unit,
+    onRecordPersonPayment: (id: Long, receivedDelta: Double) -> Unit,
+    onAddMoreSpentOnPerson: (id: Long, additionalAmount: Double, note: String, alsoLogToday: Boolean) -> Unit,
+    onSettlePersonDue: (id: Long) -> Unit,
+    onDeletePersonDue: (id: Long) -> Unit,
+    onClearSettledPersonDues: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val style = LocalLivePinStyle.current
     val haptic = LocalHapticFeedback.current
 
@@ -427,16 +435,16 @@ fun DailyMoneyScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "LOGS",
+                                        text = "TO TAKE",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${summary.todayEntries.size} today",
+                                        text = formatCompactMoney(peopleDuesSummary.totalRemainingToTake, summary.currencySymbol),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = if (peopleDuesSummary.totalRemainingToTake > 0.005) ElectricAmber else MintPulse
                                     )
                                 }
                             }
@@ -493,10 +501,9 @@ fun DailyMoneyScreen(
             }
         }
 
-        // 2B. AUTO-TRACK SPEND FROM TRANSACTION MESSAGES (Bank SMS & UPI Notifications)
+        // 2B. AUTO-TRACK SPEND FROM TRANSACTION MESSAGES (Zero Sensitive Permissions — Samsung & Play Safe)
         item(key = "auto_track_transactions_card") {
-            val isFullyActive = autoTrackTransactionMessages && notificationListenerGranted
-            val badgeAccent = if (isFullyActive) MintPulse else ElectricAmber
+            val badgeAccent = if (autoTrackTransactionMessages) MintPulse else ElectricAmber
             GlossyGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -535,7 +542,7 @@ fun DailyMoneyScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Auto-Track Spend",
+                                    text = "Smart Auto-Transaction",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -546,7 +553,7 @@ fun DailyMoneyScreen(
                                     border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = if (isFullyActive) "ACTIVE" else if (!notificationListenerGranted) "ENABLE ACCESS" else "PAUSED",
+                                        text = if (autoTrackTransactionMessages) "READY" else "PAUSED",
                                         fontFamily = JetBrainsMonoFontFamily,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = badgeAccent,
@@ -556,7 +563,7 @@ fun DailyMoneyScreen(
                                 }
                             }
                             Text(
-                                text = "Reads bank SMS & UPI debit alerts (GPay, PhonePe, Paytm) on-device to log spend automatically.",
+                                text = "Auto-logs copied bank SMS & UPI alerts on open, or Share / highlight any alert → Log Spend to LivePin. Zero sensitive permissions.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -576,33 +583,46 @@ fun DailyMoneyScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (!notificationListenerGranted) {
-                            Button(
-                                onClick = { LiveDiagnostics.openNotificationListenerSettings(context) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = style.accentPrimary,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .testTag("grant_txn_listener_button")
-                            ) {
-                                Text(
-                                    text = "Grant Access",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
+                        Button(
+                            onClick = {
+                                if (style.hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onReadClipboardTransaction()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = style.accentPrimary,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("read_clipboard_txn_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Read Copied SMS",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         OutlinedButton(
                             onClick = { showPasteTxnDialog = true },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(46.dp)
                                 .testTag("paste_transaction_sms_button")
                         ) {
                             Icon(
@@ -613,13 +633,28 @@ fun DailyMoneyScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Paste / Test SMS",
-                                style = MaterialTheme.typography.labelLarge
+                                text = "Paste / Batch SMS",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
+        }
+
+        // 2C. PEOPLE & MONEY TO TAKE (Spent on people + Remaining to collect)
+        item(key = "people_dues_section") {
+            PeopleDuesSection(
+                summary = peopleDuesSummary,
+                onAddPersonDue = onAddPersonDue,
+                onRecordPayment = onRecordPersonPayment,
+                onAddMoreSpent = onAddMoreSpentOnPerson,
+                onSettleDue = onSettlePersonDue,
+                onDeleteDue = onDeletePersonDue,
+                onClearSettled = onClearSettledPersonDues
+            )
         }
 
         // 3. QUICK EXPENSE LOGGER COMPOSER
@@ -1046,17 +1081,20 @@ fun DailyMoneyScreen(
             currencySymbol = summary.currencySymbol,
             onDismiss = { showPasteTxnDialog = false },
             onParseAndLog = { rawMessage, onFeedback ->
-                onImportTransactionMessage(rawMessage) { parsed ->
-                    if (parsed != null) {
-                        val projectedSpent = summary.spentToday + parsed.amount
+                onImportTransactionMessages(rawMessage) { result ->
+                    if (result.logged.isNotEmpty()) {
+                        val addedAmount = result.logged.sumOf { it.amount }
+                        val projectedSpent = summary.spentToday + addedAmount
                         val willOverspend = summary.dailyBudget > 0.0 && projectedSpent > summary.dailyBudget
                         showPasteTxnDialog = false
                         if (willOverspend) {
                             roastDialogSummary = summary.copy(spentToday = projectedSpent)
                             showOverspendRoastDialog = true
                         }
+                    } else if (result.skippedDuplicates > 0) {
+                        onFeedback("Already logged today (${result.skippedDuplicates} duplicate skipped).")
                     } else {
-                        onFeedback("Could not detect a debit amount. Make sure the message includes a debit keyword (debited, paid, spent) and currency amount.")
+                        onFeedback("Could not detect a debit amount. Make sure the message includes a debit keyword (debited, paid, spent) and amount.")
                     }
                 }
             }
@@ -1253,11 +1291,11 @@ private fun PasteTransactionMessageDialog(
                 tint = MintPulse
             )
         },
-        title = { Text("Paste Transaction Message") },
+        title = { Text("Paste / Batch Transaction SMS") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Paste any bank SMS or UPI payment message to automatically extract the spend amount, merchant, and category.",
+                    text = "Paste one or multiple bank SMS / UPI alerts (separated by blank lines). LivePin extracts amounts, merchants, UTR IDs, and skips duplicates automatically.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1268,10 +1306,10 @@ private fun PasteTransactionMessageDialog(
                         errorText = null
                     },
                     placeholder = {
-                        Text("e.g. A/c XX4812 debited by ${currencySymbol}245.00 at Zomato via UPI")
+                        Text("e.g. A/c XX4812 debited by ${currencySymbol}245.00 and credited to VPA zomato@okaxis")
                     },
-                    minLines = 3,
-                    maxLines = 5,
+                    minLines = 4,
+                    maxLines = 7,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1286,13 +1324,13 @@ private fun PasteTransactionMessageDialog(
                 }
                 TextButton(
                     onClick = {
-                        messageText = "Rs. 245.00 debited from A/c XX4812 via UPI paid to Zomato. Avl Bal Rs. 14,200."
+                        messageText = "Dear UPI user A/c X4812 debited by Rs.245.00 and credited to VPA zomato@okaxis Ref 412890123456.\n\nA/c XX1029 debited by 180.0 on date 28Nov at Blinkit UPI Ref 412890654321."
                         errorText = null
                     },
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier.testTag("fill_sample_txn_button")
                 ) {
-                    Text("Fill sample bank SMS")
+                    Text("Fill sample multi-SMS alerts")
                 }
             }
         },

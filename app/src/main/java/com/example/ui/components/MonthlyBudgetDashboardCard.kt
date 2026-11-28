@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,6 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -63,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.MonthlySpendSummary
+import com.example.data.PeopleDuesSummary
 import com.example.data.WeeklySpendBucket
 import com.example.data.formatCompactMoney
 import com.example.data.formatMoney
@@ -84,7 +94,10 @@ fun MonthlyBudgetDashboardCard(
     onOpenMoneyTab: () -> Unit,
     onQuickLogExpense: (amount: Double, label: String) -> Unit,
     onUpdateMonthlyBudget: (amount: Double) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    peopleDuesSummary: PeopleDuesSummary = PeopleDuesSummary(),
+    minimized: Boolean = false,
+    onToggleMinimized: (() -> Unit)? = null
 ) {
     val style = LocalLivePinStyle.current
     val haptic = LocalHapticFeedback.current
@@ -117,14 +130,14 @@ fun MonthlyBudgetDashboardCard(
             .testTag("monthly_budget_dashboard_card"),
         accentGlow = statusColor.copy(alpha = if (summary.isOverBudget) 0.78f else 0.52f),
         borderWidth = if (summary.isOverBudget) 1.5.dp else 1.dp,
-        elevation = 10.dp,
-        onClick = onOpenMoneyTab
+        elevation = if (minimized) 6.dp else 10.dp,
+        onClick = if (minimized && onToggleMinimized != null) onToggleMinimized else onOpenMoneyTab
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = if (minimized) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (minimized) 0.dp else 12.dp)
         ) {
             // 1. Header Row: Month Title + Status Pill + Edit Budget Button
             Row(
@@ -190,35 +203,76 @@ fun MonthlyBudgetDashboardCard(
                         }
                     }
                     Text(
-                        text = "Day ${summary.currentDayOfMonth} of ${summary.daysInMonth} • " +
-                            if (summary.isCustomMonthlyBudget) "Custom cap" else "Auto (${formatCompactMoney(summary.dailyBudget, summary.currencySymbol)}/day)",
+                        text = if (minimized) {
+                            buildString {
+                                append("${formatMoney(summary.spentThisMonth, summary.currencySymbol)} / ${formatMoney(summary.effectiveMonthlyBudget, summary.currencySymbol)} • ${summary.spentPercent}%")
+                                if (peopleDuesSummary.totalRemainingToTake > 0.005) {
+                                    append(" • Take ${formatCompactMoney(peopleDuesSummary.totalRemainingToTake, peopleDuesSummary.currencySymbol)}")
+                                }
+                            }
+                        } else {
+                            "Day ${summary.currentDayOfMonth} of ${summary.daysInMonth} • " +
+                                if (summary.isCustomMonthlyBudget) "Custom cap" else "Auto (${formatCompactMoney(summary.dailyBudget, summary.currencySymbol)}/day)"
+                        },
+                        fontFamily = if (minimized) JetBrainsMonoFontFamily else null,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (minimized && summary.isOverBudget) SignalCrimsonBright else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                IconButton(
-                    onClick = {
-                        if (style.hapticsEnabled) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        showEditMonthlyDialog = true
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("monthly_budget_edit_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.cd_edit_monthly_budget),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (!minimized) {
+                    IconButton(
+                        onClick = {
+                            if (style.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            showEditMonthlyDialog = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("monthly_budget_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.cd_edit_monthly_budget),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (onToggleMinimized != null) {
+                    IconButton(
+                        onClick = {
+                            if (style.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onToggleMinimized()
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("monthly_budget_minimize_button")
+                    ) {
+                        Icon(
+                            imageVector = if (minimized) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                            contentDescription = stringResource(
+                                if (minimized) R.string.cd_expand_section else R.string.cd_minimize_section
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
+            AnimatedVisibility(
+                visible = !minimized,
+                enter = fadeIn(tween(200)) + expandVertically(),
+                exit = fadeOut(tween(150)) + shrinkVertically()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 2. Primary Spent vs Budget Figure Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -327,6 +381,62 @@ fun MonthlyBudgetDashboardCard(
                 )
             }
 
+            // 4B. People Dues Summary Strip (Spent on People & Remaining to Take)
+            if (peopleDuesSummary.totalSpentOnPeople > 0.005 || peopleDuesSummary.totalRemainingToTake > 0.005) {
+                val duesAccent = if (peopleDuesSummary.totalRemainingToTake > 0.005) ElectricAmber else MintPulse
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(duesAccent.copy(alpha = if (style.isDark) 0.14f else 0.10f))
+                        .clickable { onOpenMoneyTab() }
+                        .padding(horizontal = 11.dp, vertical = 8.dp)
+                        .testTag("home_people_dues_strip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = null,
+                        tint = duesAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (peopleDuesSummary.pendingCount > 0) {
+                                "To take from ${peopleDuesSummary.pendingCount} ${if (peopleDuesSummary.pendingCount == 1) "person" else "people"}"
+                            } else {
+                                "People ledger settled"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Spent ${formatCompactMoney(peopleDuesSummary.totalSpentOnPeople, peopleDuesSummary.currencySymbol)} • Taken ${formatCompactMoney(peopleDuesSummary.totalReceivedFromPeople, peopleDuesSummary.currencySymbol)}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = if (peopleDuesSummary.totalRemainingToTake > 0.005) {
+                            "${formatCompactMoney(peopleDuesSummary.totalRemainingToTake, peopleDuesSummary.currencySymbol)} left"
+                        } else {
+                            "All clear"
+                        },
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = duesAccent
+                    )
+                }
+            }
+
             // 5. Footer Quick-Actions Row (+Quick Spend & Open Money Tab)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -408,6 +518,8 @@ fun MonthlyBudgetDashboardCard(
                             modifier = Modifier.size(15.dp)
                         )
                     }
+                }
+            }
                 }
             }
         }
