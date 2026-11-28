@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -70,10 +72,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -91,11 +97,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.DailySpendSummary
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseEntryEntity
@@ -892,12 +900,22 @@ fun DailyMoneyScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "TODAY'S SPENDING LOG (${summary.todayEntries.size})",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "TODAY'S SPENDING LOG (${summary.todayEntries.size})",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (summary.todayEntries.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.swipe_hint_expenses),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.testTag("expenses_swipe_hint_label")
+                        )
+                    }
+                }
                 if (summary.todayEntries.isNotEmpty()) {
                     TextButton(
                         onClick = onClearToday,
@@ -955,7 +973,15 @@ fun DailyMoneyScreen(
                 ExpenseItemCard(
                     entry = entry,
                     currencySymbol = summary.currencySymbol,
-                    onDelete = { onDeleteExpense(entry.id) }
+                    onDelete = { onDeleteExpense(entry.id) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(220),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        fadeOutSpec = tween(190)
+                    )
                 )
             }
         }
@@ -1102,84 +1128,163 @@ fun DailyMoneyScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExpenseItemCard(
     entry: ExpenseEntryEntity,
     currencySymbol: String,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val style = LocalLivePinStyle.current
+    val haptic = LocalHapticFeedback.current
     val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
 
-    GlossyGlassCard(
-        modifier = Modifier
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                if (style.hapticsEnabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+                onDelete()
+                true
+            } else {
+                false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.36f }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        modifier = modifier
             .fillMaxWidth()
-            .testTag("expense_row_${entry.id}"),
-        accentGlow = style.accentPrimary.copy(alpha = 0.28f),
-        elevation = 4.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            .testTag("expense_swipe_box_${entry.id}"),
+        backgroundContent = {
+            val isSwiping = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val bgColor by animateColorAsState(
+                targetValue = if (isSwiping) SignalCrimson.copy(alpha = 0.30f) else Color.Transparent,
+                animationSpec = tween(200),
+                label = "expense_swipe_bg"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSwiping) SignalCrimsonBright.copy(alpha = 0.55f) else Color.Transparent,
+                animationSpec = tween(200),
+                label = "expense_swipe_border"
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.18f else 0.88f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "expense_swipe_scale"
+            )
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(style.accentPrimary.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(style.cardCornerRadius))
+                    .background(bgColor)
+                    .border(
+                        width = 1.dp,
+                        color = borderColor,
+                        shape = RoundedCornerShape(style.cardCornerRadius)
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Icon(
-                    imageVector = expenseCategoryIcon(entry.category),
-                    contentDescription = entry.category.label,
-                    tint = style.accentBright,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val metaLine = buildString {
-                    append("${entry.category.label} • $timeText")
-                    if (entry.note.isNotBlank()) {
-                        append(" • ${entry.note}")
+                if (isSwiping) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.scale(iconScale)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SignalCrimsonBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete expense",
+                            tint = SignalCrimsonBright,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-                Text(
-                    text = metaLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-            Text(
-                text = "-${formatMoney(entry.amount, currencySymbol)}",
-                fontFamily = JetBrainsMonoFontFamily,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = SignalCrimsonBright
-            )
-            IconButton(
-                onClick = onDelete,
+        }
+    ) {
+        GlossyGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("expense_row_${entry.id}"),
+            accentGlow = style.accentPrimary.copy(alpha = 0.28f),
+            elevation = 4.dp
+        ) {
+            Row(
                 modifier = Modifier
-                    .size(40.dp)
-                    .testTag("delete_expense_${entry.id}")
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete expense",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(style.accentPrimary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = expenseCategoryIcon(entry.category),
+                        contentDescription = entry.category.label,
+                        tint = style.accentBright,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val metaLine = buildString {
+                        append("${entry.category.label} • $timeText")
+                        if (entry.note.isNotBlank()) {
+                            append(" • ${entry.note}")
+                        }
+                    }
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "-${formatMoney(entry.amount, currencySymbol)}",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = SignalCrimsonBright
                 )
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("delete_expense_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete expense",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
         }
     }

@@ -358,6 +358,10 @@ class LivePinViewModel(
         viewModelScope.launch { repository.deleteTask(taskId) }
     }
 
+    fun restoreDeletedTask(snapshot: TaskWithSubTasks) {
+        viewModelScope.launch { repository.restoreDeletedTask(snapshot) }
+    }
+
     fun clearCompletedTasks() {
         viewModelScope.launch { repository.clearCompletedTasks() }
     }
@@ -434,6 +438,10 @@ class LivePinViewModel(
         viewModelScope.launch { repository.deleteExpense(expenseId) }
     }
 
+    fun restoreExpense(entry: ExpenseEntryEntity) {
+        viewModelScope.launch { repository.restoreExpense(entry) }
+    }
+
     fun clearTodayExpenses() {
         viewModelScope.launch { repository.clearTodayExpenses() }
     }
@@ -470,6 +478,10 @@ class LivePinViewModel(
 
     fun deletePersonDue(id: Long) {
         viewModelScope.launch { repository.deletePersonDue(id) }
+    }
+
+    fun restorePersonDue(entry: PersonDueEntity) {
+        viewModelScope.launch { repository.restorePersonDue(entry) }
     }
 
     fun clearSettledPersonDues() {

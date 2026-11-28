@@ -134,6 +134,7 @@ fun LiveTasksScreen(
     onCreateNew: () -> Unit,
     onOpenTask: (TaskWithSubTasks) -> Unit,
     onCompleteTask: (Long) -> Unit,
+    onDeleteTask: (Long) -> Unit,
     onTogglePin: (Long, Boolean) -> Unit,
     onFocusInCapsule: (Long) -> Unit,
     onCycleNext: () -> Unit,
@@ -821,6 +822,17 @@ fun LiveTasksScreen(
                     }
                 }
             } else {
+                item(key = "tasks_swipe_hint") {
+                    Text(
+                        text = stringResource(R.string.swipe_hint_tasks),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                            .testTag("tasks_swipe_hint_label")
+                    )
+                }
                 items(tasks, key = { it.task.id }) { item ->
                     val isExiting = exitingTaskIds.contains(item.task.id)
                     var entered by remember(item.task.id) { mutableStateOf(false) }
@@ -866,6 +878,7 @@ fun LiveTasksScreen(
                             nowMillis = uiState.nowMillis,
                             onClick = { onOpenTask(item) },
                             onComplete = { completeWithExitAnimation(item.task.id) },
+                            onDelete = { onDeleteTask(item.task.id) },
                             onTogglePin = { pin -> onTogglePin(item.task.id, pin) },
                             onFocusInCapsule = { onFocusInCapsule(item.task.id) },
                             onToggleSubTask = onToggleSubTask

@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,19 +42,24 @@ import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -77,6 +88,7 @@ import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalLivePinStyle
 import com.example.ui.theme.MintPulse
+import com.example.ui.theme.SignalCrimson
 import com.example.ui.theme.SignalCrimsonBright
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -385,20 +397,30 @@ fun PeopleDuesSection(
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.swipe_hint_people),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .testTag("people_dues_swipe_hint_label")
+                            )
                             summary.entries.forEach { entry ->
-                                PersonDueItemRow(
-                                    entry = entry,
-                                    currencySymbol = summary.currencySymbol,
-                                    onGotPaidClick = { activePaymentTarget = entry },
-                                    onAddMoreSpendClick = { activeAddSpendTarget = entry },
-                                    onSettleClick = {
-                                        if (style.hapticsEnabled) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                        onSettleDue(entry.id)
-                                    },
-                                    onDeleteClick = { onDeleteDue(entry.id) }
-                                )
+                                key(entry.id) {
+                                    PersonDueItemRow(
+                                        entry = entry,
+                                        currencySymbol = summary.currencySymbol,
+                                        onGotPaidClick = { activePaymentTarget = entry },
+                                        onAddMoreSpendClick = { activeAddSpendTarget = entry },
+                                        onSettleClick = {
+                                            if (style.hapticsEnabled) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                            onSettleDue(entry.id)
+                                        },
+                                        onDeleteClick = { onDeleteDue(entry.id) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -443,6 +465,7 @@ fun PeopleDuesSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PersonDueItemRow(
     entry: PersonDueEntity,
@@ -453,26 +476,143 @@ private fun PersonDueItemRow(
     onDeleteClick: () -> Unit
 ) {
     val style = LocalLivePinStyle.current
+    val haptic = LocalHapticFeedback.current
     val statusColor = if (entry.isSettled) MintPulse else ElectricAmber
     val dateLabel = remember(entry.updatedAtMillis) {
         SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(entry.updatedAtMillis))
     }
     val initialChar = entry.personName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
 
-    Column(
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    if (!entry.isSettled) {
+                        if (style.hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        onSettleClick()
+                    }
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    if (style.hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    onDeleteClick()
+                    true
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.36f }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = !entry.isSettled,
+        enableDismissFromEndToStart = true,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f))
-            .border(
-                width = 1.dp,
-                color = statusColor.copy(alpha = if (entry.isSettled) 0.25f else 0.35f),
-                shape = RoundedCornerShape(16.dp)
+            .testTag("person_due_swipe_box_${entry.id}"),
+        backgroundContent = {
+            val dir = dismissState.dismissDirection
+            val bgColor by animateColorAsState(
+                targetValue = when (dir) {
+                    SwipeToDismissBoxValue.StartToEnd -> MintPulse.copy(alpha = 0.28f)
+                    SwipeToDismissBoxValue.EndToStart -> SignalCrimson.copy(alpha = 0.30f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "person_due_swipe_bg"
             )
-            .padding(12.dp)
-            .testTag("person_due_row_${entry.id}"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            val borderColor by animateColorAsState(
+                targetValue = when (dir) {
+                    SwipeToDismissBoxValue.StartToEnd -> MintPulse.copy(alpha = 0.55f)
+                    SwipeToDismissBoxValue.EndToStart -> SignalCrimsonBright.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "person_due_swipe_border"
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) 1.18f else 0.88f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "person_due_swipe_scale"
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(bgColor)
+                    .border(
+                        width = 1.dp,
+                        color = borderColor,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = when (dir) {
+                    SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
+                    else -> Alignment.CenterStart
+                }
+            ) {
+                if (dir == SwipeToDismissBoxValue.StartToEnd && !entry.isSettled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.scale(iconScale)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = stringResource(R.string.people_dues_settle_action),
+                            tint = MintPulse,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.people_dues_settle_action),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MintPulse,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else if (dir == SwipeToDismissBoxValue.EndToStart) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.scale(iconScale)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SignalCrimsonBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.cd_delete_person_due),
+                            tint = SignalCrimsonBright,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f))
+                .border(
+                    width = 1.dp,
+                    color = statusColor.copy(alpha = if (entry.isSettled) 0.25f else 0.35f),
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .padding(12.dp)
+                .testTag("person_due_row_${entry.id}"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -661,11 +801,12 @@ private fun PersonDueItemRow(
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.people_dues_add_more_action),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = style.accentBright
-                )
+                    Text(
+                        text = stringResource(R.string.people_dues_add_more_action),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = style.accentBright
+                    )
+                }
             }
         }
     }

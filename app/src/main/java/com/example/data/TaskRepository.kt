@@ -187,6 +187,20 @@ class TaskRepository(
         syncLiveNotificationBar()
     }
 
+    suspend fun restoreDeletedTask(snapshot: TaskWithSubTasks) {
+        taskDao.insertTask(snapshot.task)
+        if (snapshot.subTasks.isNotEmpty()) {
+            taskDao.insertSubTasks(snapshot.subTasks)
+        }
+        if (!snapshot.task.isCompleted) {
+            alarmScheduler.scheduleForTask(snapshot.task)
+            if (snapshot.task.isLivePinned) {
+                settingsStore.setActiveFocusTaskId(snapshot.task.id)
+            }
+        }
+        syncLiveNotificationBar()
+    }
+
     suspend fun clearCompletedTasks() {
         taskDao.clearCompletedTasks()
     }
@@ -282,6 +296,11 @@ class TaskRepository(
 
     suspend fun deleteExpense(expenseId: Long) {
         expenseDao.deleteExpenseById(expenseId)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun restoreExpense(entry: ExpenseEntryEntity) {
+        expenseDao.insertExpense(entry)
         syncLiveNotificationBar()
     }
 
@@ -390,6 +409,11 @@ class TaskRepository(
 
     suspend fun deletePersonDue(id: Long) {
         personDueDao.deletePersonDueById(id)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun restorePersonDue(entry: PersonDueEntity) {
+        personDueDao.insertPersonDue(entry)
         syncLiveNotificationBar()
     }
 

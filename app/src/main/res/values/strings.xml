@@ -66,6 +66,13 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_clear_completed">Clear Done</string>
     <string name="action_repin_live">Re-pin Live</string>
+    <string name="action_undo">Undo</string>
+
+    <!-- Swipe Gesture Hints -->
+    <string name="swipe_hint_tasks">Swipe → complete  •  ← delete</string>
+    <string name="swipe_hint_done">Swipe → re-pin live  •  ← delete</string>
+    <string name="swipe_hint_expenses">Swipe ← to delete</string>
+    <string name="swipe_hint_people">Swipe → settle  •  ← delete</string>
 
     <!-- Live Setup / Diagnostics -->
     <string name="setup_title">Android 16 &amp; 17 Live Action</string>

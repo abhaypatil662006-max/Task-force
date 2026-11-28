@@ -50,8 +50,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -489,9 +491,33 @@ private fun LivePinAppContent(
                                             showEditorSheet = true
                                         },
                                         onCompleteTask = { id ->
+                                            val snapshot = uiState.activeTasks.firstOrNull { it.task.id == id }
                                             viewModel.completeTask(id)
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Marked completed & cleared from live bar")
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Marked completed & cleared from live bar",
+                                                    actionLabel = context.getString(R.string.action_undo),
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    viewModel.restoreTask(id, pinLive = snapshot?.task?.isLivePinned ?: true)
+                                                }
+                                            }
+                                        },
+                                        onDeleteTask = { id ->
+                                            val snapshot = uiState.activeTasks.firstOrNull { it.task.id == id }
+                                            viewModel.deleteTask(id)
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Reminder deleted",
+                                                    actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                                                    viewModel.restoreDeletedTask(snapshot)
+                                                }
                                             }
                                         },
                                         onTogglePin = { id, pin ->
@@ -542,7 +568,21 @@ private fun LivePinAppContent(
                                         onAddExpense = { amount, title, category ->
                                             viewModel.addExpense(amount, title, category)
                                         },
-                                        onDeleteExpense = viewModel::deleteExpense,
+                                        onDeleteExpense = { id ->
+                                            val snapshot = uiState.dailySpendSummary.todayEntries.firstOrNull { it.id == id }
+                                            viewModel.deleteExpense(id)
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Expense deleted",
+                                                    actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                                                    viewModel.restoreExpense(snapshot)
+                                                }
+                                            }
+                                        },
                                         onClearToday = {
                                             viewModel.clearTodayExpenses()
                                             scope.launch {
@@ -627,12 +667,35 @@ private fun LivePinAppContent(
                                             }
                                         },
                                         onSettlePersonDue = { id ->
+                                            val snapshot = uiState.peopleDuesSummary.entries.firstOrNull { it.id == id }
                                             viewModel.settlePersonDue(id)
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Marked as fully settled")
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Marked as fully settled",
+                                                    actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                                                    viewModel.restorePersonDue(snapshot)
+                                                }
                                             }
                                         },
-                                        onDeletePersonDue = viewModel::deletePersonDue,
+                                        onDeletePersonDue = { id ->
+                                            val snapshot = uiState.peopleDuesSummary.entries.firstOrNull { it.id == id }
+                                            viewModel.deletePersonDue(id)
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Person entry deleted",
+                                                    actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                                                    viewModel.restorePersonDue(snapshot)
+                                                }
+                                            }
+                                        },
                                         onClearSettledPersonDues = {
                                             viewModel.clearSettledPersonDues()
                                             scope.launch {
@@ -647,10 +710,25 @@ private fun LivePinAppContent(
                                             viewModel.restoreTask(id, pinLive = true)
                                             currentTab = AppTab.LIVE
                                             scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
                                                 snackbarHostState.showSnackbar("Reminder re-pinned to live status bar")
                                             }
                                         },
-                                        onDeleteTask = viewModel::deleteTask,
+                                        onDeleteTask = { id ->
+                                            val snapshot = uiState.completedTasks.firstOrNull { it.task.id == id }
+                                            viewModel.deleteTask(id)
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Completed reminder deleted",
+                                                    actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                                                    viewModel.restoreDeletedTask(snapshot)
+                                                }
+                                            }
+                                        },
                                         onClearAllCompleted = viewModel::clearCompletedTasks
                                     )
 

@@ -132,6 +132,17 @@ fun DoneArchiveScreen(
                 }
             }
         } else {
+            item(key = "done_swipe_hint") {
+                Text(
+                    text = stringResource(R.string.swipe_hint_done),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .testTag("done_swipe_hint_label")
+                )
+            }
             items(completedTasks, key = { it.task.id }) { item ->
                 CompletedTaskCard(
                     item = item,

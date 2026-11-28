@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
@@ -90,6 +91,7 @@ fun ReminderTaskCard(
     nowMillis: Long,
     onClick: () -> Unit,
     onComplete: () -> Unit,
+    onDelete: () -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onFocusInCapsule: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
@@ -136,41 +138,57 @@ fun ReminderTaskCard(
 
     val completeDescription = stringResource(R.string.cd_complete_task)
 
-    // Interactive Swipe Gesture: Swipe Right to Complete, Swipe Left to Toggle Live Pin
+    // Interactive Swipe Gesture: Swipe Right to Complete, Swipe Left to Delete
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (style.hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     onComplete()
-                    false
+                    true
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onTogglePin(!task.isLivePinned)
-                    false
+                    if (style.hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    onDelete()
+                    true
                 }
                 SwipeToDismissBoxValue.Settled -> false
             }
-        }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.36f }
     )
 
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("task_swipe_box_${task.id}"),
         backgroundContent = {
             val dir = dismissState.dismissDirection
             val bgColor by animateColorAsState(
                 targetValue = when (dir) {
                     SwipeToDismissBoxValue.StartToEnd -> MintPulse.copy(alpha = 0.28f)
-                    SwipeToDismissBoxValue.EndToStart -> SignalCrimson.copy(alpha = 0.28f)
+                    SwipeToDismissBoxValue.EndToStart -> SignalCrimson.copy(alpha = 0.30f)
                     else -> Color.Transparent
                 },
                 animationSpec = tween(200),
                 label = "swipe_bg_color"
             )
+            val borderColor by animateColorAsState(
+                targetValue = when (dir) {
+                    SwipeToDismissBoxValue.StartToEnd -> MintPulse.copy(alpha = 0.55f)
+                    SwipeToDismissBoxValue.EndToStart -> SignalCrimsonBright.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "swipe_border_color"
+            )
             val iconScale by animateFloatAsState(
-                targetValue = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) 1.2f else 0.9f,
+                targetValue = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) 1.18f else 0.88f,
                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                 label = "swipe_icon_scale"
             )
@@ -178,8 +196,13 @@ fun ReminderTaskCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(style.cardCornerRadius))
                     .background(bgColor)
+                    .border(
+                        width = 1.dp,
+                        color = borderColor,
+                        shape = RoundedCornerShape(style.cardCornerRadius)
+                    )
                     .padding(horizontal = 22.dp),
                 contentAlignment = when (dir) {
                     SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
@@ -194,7 +217,7 @@ fun ReminderTaskCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.action_complete),
                             tint = MintPulse,
                             modifier = Modifier.size(24.dp)
                         )
@@ -212,16 +235,16 @@ fun ReminderTaskCard(
                         modifier = Modifier.scale(iconScale)
                     ) {
                         Text(
-                            text = if (task.isLivePinned) "Unpin" else "Pin Live",
+                            text = stringResource(R.string.action_delete),
                             style = MaterialTheme.typography.labelLarge,
                             color = SignalCrimsonBright,
                             fontWeight = FontWeight.Bold
                         )
                         Icon(
-                            imageVector = if (task.isLivePinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin,
-                            contentDescription = null,
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.action_delete),
                             tint = SignalCrimsonBright,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -590,6 +613,7 @@ fun ReminderTaskCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompletedTaskCard(
     item: TaskWithSubTasks,
@@ -599,80 +623,194 @@ fun CompletedTaskCard(
 ) {
     val task = item.task
     val haptic = LocalHapticFeedback.current
+    val style = LocalLivePinStyle.current
     val doneTime = task.completedAtMillis?.let {
         SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(it))
     } ?: "Completed"
 
-    GlossyGlassCard(
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    if (style.hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    onRestoreLive()
+                    true
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    if (style.hapticsEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    onDelete()
+                    true
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.36f }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
         modifier = modifier
             .fillMaxWidth()
-            .testTag("completed_card_${task.id}"),
-        shape = RoundedCornerShape(20.dp),
-        accentGlow = MintPulse.copy(alpha = 0.45f),
-        elevation = 4.dp
+            .testTag("completed_swipe_box_${task.id}"),
+        backgroundContent = {
+            val dir = dismissState.dismissDirection
+            val bgColor by animateColorAsState(
+                targetValue = when (dir) {
+                    SwipeToDismissBoxValue.StartToEnd -> MintPulse.copy(alpha = 0.26f)
+                    SwipeToDismissBoxValue.EndToStart -> SignalCrimson.copy(alpha = 0.30f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "completed_swipe_bg"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = when (dir) {
+                    SwipeToDismissBoxValue.StartToEnd -> MintPulse.copy(alpha = 0.55f)
+                    SwipeToDismissBoxValue.EndToStart -> SignalCrimsonBright.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "completed_swipe_border"
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (dismissState.targetValue != SwipeToDismissBoxValue.Settled) 1.18f else 0.88f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "completed_swipe_scale"
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(bgColor)
+                    .border(
+                        width = 1.dp,
+                        color = borderColor,
+                        shape = RoundedCornerShape(20.dp)
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = when (dir) {
+                    SwipeToDismissBoxValue.EndToStart -> Alignment.CenterEnd
+                    else -> Alignment.CenterStart
+                }
+            ) {
+                if (dir == SwipeToDismissBoxValue.StartToEnd) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.scale(iconScale)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = stringResource(R.string.action_repin_live),
+                            tint = MintPulse,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_repin_live),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MintPulse,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else if (dir == SwipeToDismissBoxValue.EndToStart) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.scale(iconScale)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SignalCrimsonBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.action_delete),
+                            tint = SignalCrimsonBright,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
     ) {
-        Row(
+        GlossyGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .testTag("completed_card_${task.id}"),
+            shape = RoundedCornerShape(20.dp),
+            accentGlow = MintPulse.copy(alpha = 0.45f),
+            elevation = 4.dp
         ) {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = null,
-                tint = MintPulse,
-                modifier = Modifier.size(24.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textDecoration = TextDecoration.LineThrough,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${task.category.label} • $doneTime",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-            }
-            val repinInteraction = remember { MutableInteractionSource() }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SignalCrimson.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, SignalCrimsonBright.copy(alpha = 0.4f)),
+            Row(
                 modifier = Modifier
-                    .springPressScale(interactionSource = repinInteraction)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(
-                        interactionSource = repinInteraction,
-                        indication = androidx.compose.material3.ripple()
-                    ) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onRestoreLive()
-                    }
-                    .testTag("repin_task_button_${task.id}")
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = null,
-                        tint = SignalCrimsonBright,
-                        modifier = Modifier.size(16.dp)
-                    )
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MintPulse,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.action_repin_live),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = SignalCrimsonBright
+                        text = task.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textDecoration = TextDecoration.LineThrough,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${task.category.label} • $doneTime",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
+                val repinInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SignalCrimson.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, SignalCrimsonBright.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .springPressScale(interactionSource = repinInteraction)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = repinInteraction,
+                            indication = androidx.compose.material3.ripple()
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRestoreLive()
+                        }
+                        .testTag("repin_task_button_${task.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = null,
+                            tint = SignalCrimsonBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_repin_live),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SignalCrimsonBright
+                        )
+                    }
                 }
             }
         }
