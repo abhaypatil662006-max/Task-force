@@ -1,20 +1,33 @@
 package com.example.data
 
 import android.content.Context
+import android.net.Uri
+import com.example.budget.ParsedTransaction
+import com.example.budget.TransactionMessageParser
 import com.example.livealert.LivePinService
 import com.example.livealert.ReminderAlarmScheduler
+import com.example.widget.LiveCapsuleWidgetProvider
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 class TaskRepository(
     private val context: Context,
     private val taskDao: TaskDao,
+    private val expenseDao: ExpenseDao,
     private val settingsStore: SettingsDataStore,
     private val alarmScheduler: ReminderAlarmScheduler
 ) {
     val activeTasks: Flow<List<TaskWithSubTasks>> = taskDao.observeActiveTasks()
     val completedTasks: Flow<List<TaskWithSubTasks>> = taskDao.observeCompletedTasks()
     val completedCount: Flow<Int> = taskDao.observeCompletedCount()
+    val recentExpenses: Flow<List<ExpenseEntryEntity>> = expenseDao.observeRecentExpenses()
     val settings: Flow<LivePinSettings> = settingsStore.settingsFlow
+
+    fun observeExpensesForMonth(monthPrefix: String): Flow<List<ExpenseEntryEntity>> {
+        return expenseDao.observeExpensesForMonth(monthPrefix)
+    }
 
     suspend fun saveTask(
         existingId: Long?,
@@ -24,20 +37,30 @@ class TaskRepository(
         priority: TaskPriority,
         dueAtMillis: Long?,
         isLivePinned: Boolean,
-        subTaskTitles: List<Pair<Long, Pair<String, Boolean>>>
+        subTaskTitles: List<Pair<Long, Pair<String, Boolean>>>,
+        sourceApp: String = ""
     ): Long {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return -1L
+        val cleanSourceApp = sourceApp.trim()
 
+        val now = System.currentTimeMillis()
         val taskId = if (existingId != null && existingId > 0L) {
             val current = taskDao.getTaskById(existingId)
+            val newTimerStart = when {
+                dueAtMillis == null -> current?.timerStartMillis ?: now
+                current?.dueAtMillis != dueAtMillis -> now
+                else -> current.timerStartMillis.takeIf { it > 0L } ?: now
+            }
             val updated = (current ?: ReminderTaskEntity(id = existingId, title = cleanTitle)).copy(
                 title = cleanTitle,
                 notes = notes.trim(),
                 category = category,
                 priority = priority,
                 dueAtMillis = dueAtMillis,
-                isLivePinned = isLivePinned
+                isLivePinned = isLivePinned,
+                timerStartMillis = newTimerStart,
+                sourceApp = cleanSourceApp
             )
             taskDao.updateTask(updated)
             taskDao.deleteSubTasksForTask(existingId)
@@ -50,7 +73,10 @@ class TaskRepository(
                     category = category,
                     priority = priority,
                     dueAtMillis = dueAtMillis,
-                    isLivePinned = isLivePinned
+                    isLivePinned = isLivePinned,
+                    createdAtMillis = now,
+                    timerStartMillis = now,
+                    sourceApp = cleanSourceApp
                 )
             )
         }
@@ -125,6 +151,16 @@ class TaskRepository(
         syncLiveNotificationBar()
     }
 
+    suspend fun cyclePreviousLiveFocus() {
+        val pinned = taskDao.getActiveLivePinnedTasksOnce()
+        if (pinned.size <= 1) return
+        val currentId = settingsStore.getSettingsOnce().activeFocusTaskId
+        val idx = pinned.indexOfFirst { it.task.id == currentId }
+        val prevIdx = if (idx <= 0) pinned.lastIndex else idx - 1
+        settingsStore.setActiveFocusTaskId(pinned[prevIdx].task.id)
+        syncLiveNotificationBar()
+    }
+
     suspend fun toggleSubTask(subTaskId: Long, isDone: Boolean) {
         taskDao.setSubTaskDone(subTaskId, isDone)
         syncLiveNotificationBar()
@@ -153,6 +189,16 @@ class TaskRepository(
         syncLiveNotificationBar()
     }
 
+    suspend fun setFloatingIslandOverlayEnabled(enabled: Boolean) {
+        settingsStore.setFloatingIslandOverlayEnabled(enabled)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun setKeepPinnedWhenEmpty(enabled: Boolean) {
+        settingsStore.setKeepPinnedWhenEmpty(enabled)
+        syncLiveNotificationBar()
+    }
+
     suspend fun setPinEachTaskSeparately(enabled: Boolean) {
         settingsStore.setPinEachTaskSeparately(enabled)
         syncLiveNotificationBar()
@@ -167,11 +213,138 @@ class TaskRepository(
         settingsStore.setVibrateOnTrigger(enabled)
     }
 
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        settingsStore.setThemeMode(mode)
+    }
+
+    suspend fun setAccentPreset(preset: AccentPreset) {
+        settingsStore.setAccentPreset(preset)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun setGlossIntensity(intensity: GlossIntensity) {
+        settingsStore.setGlossIntensity(intensity)
+    }
+
+    suspend fun setCardRoundness(roundness: CardRoundness) {
+        settingsStore.setCardRoundness(roundness)
+    }
+
+    suspend fun setCardDensity(density: CardDensity) {
+        settingsStore.setCardDensity(density)
+    }
+
+    suspend fun setAuroraEnabled(enabled: Boolean) {
+        settingsStore.setAuroraEnabled(enabled)
+    }
+
+    suspend fun setFluidMotionEnabled(enabled: Boolean) {
+        settingsStore.setFluidMotionEnabled(enabled)
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        settingsStore.setHapticsEnabled(enabled)
+    }
+
+    suspend fun setDefaultSnoozeMinutes(minutes: Int) {
+        settingsStore.setDefaultSnoozeMinutes(minutes)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun addExpense(
+        amount: Double,
+        title: String,
+        category: ExpenseCategory = ExpenseCategory.FOOD,
+        note: String = ""
+    ) {
+        if (amount <= 0.0) return
+        val cleanTitle = title.trim().ifEmpty { category.label }
+        val now = System.currentTimeMillis()
+        expenseDao.insertExpense(
+            ExpenseEntryEntity(
+                title = cleanTitle,
+                amount = amount,
+                category = category,
+                note = note.trim(),
+                dayKey = todayDayKey(now),
+                createdAtMillis = now
+            )
+        )
+        syncLiveNotificationBar()
+    }
+
+    suspend fun deleteExpense(expenseId: Long) {
+        expenseDao.deleteExpenseById(expenseId)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun clearTodayExpenses() {
+        expenseDao.clearExpensesForDay(todayDayKey())
+        syncLiveNotificationBar()
+    }
+
+    suspend fun setDailyBudget(amount: Double, currencySymbol: String) {
+        settingsStore.setDailyBudgetAmount(amount)
+        settingsStore.setCurrencySymbol(currencySymbol)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun setMonthlyBudget(amount: Double) {
+        settingsStore.setMonthlyBudgetAmount(amount)
+    }
+
+    suspend fun setPinDailyBudgetLive(enabled: Boolean) {
+        settingsStore.setPinDailyBudgetLive(enabled)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun setAutoTrackTransactionMessages(enabled: Boolean) {
+        settingsStore.setAutoTrackTransactionMessages(enabled)
+    }
+
+    suspend fun importTransactionMessage(rawMessage: String): ParsedTransaction? {
+        val parsed = TransactionMessageParser.parseDebitTransaction(
+            title = null,
+            body = rawMessage,
+            packageName = "manual.sms"
+        ) ?: return null
+        addExpense(
+            amount = parsed.amount,
+            title = parsed.merchant,
+            category = parsed.category,
+            note = "Auto (${parsed.sourceLabel})"
+        )
+        return parsed
+    }
+
+    suspend fun setCapsuleRightStyle(style: CapsuleRightStyle) {
+        settingsStore.setCapsuleRightStyle(style)
+        syncLiveNotificationBar()
+    }
+
+    suspend fun setBackdropStyle(style: AppBackdropStyle) {
+        settingsStore.setBackdropStyle(style)
+    }
+
+    suspend fun setCustomBackdropPhoto(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val destFile = File(context.filesDir, "livepin_custom_backdrop.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@withContext false
+            settingsStore.setCustomBackdropPhoto(destFile.absolutePath, System.currentTimeMillis())
+            true
+        }.getOrDefault(false)
+    }
+
     fun triggerTestLiveAlert() {
         LivePinService.requestSync(context, LivePinService.ACTION_TEST_LIVE_ALERT)
     }
 
     fun syncLiveNotificationBar() {
+        LiveCapsuleWidgetProvider.requestUpdateAll(context)
         LivePinService.requestSync(context, LivePinService.ACTION_SYNC)
     }
 }

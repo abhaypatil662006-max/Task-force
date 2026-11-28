@@ -6,14 +6,20 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 class LivePinConverters {
     @TypeConverter
     fun fromPriority(priority: TaskPriority): String = priority.name
 
     @TypeConverter
-    fun toPriority(value: String): TaskPriority =
-        runCatching { TaskPriority.valueOf(value) }.getOrDefault(TaskPriority.HIGH)
+    fun toPriority(value: String): TaskPriority = when (value.uppercase()) {
+        "HIGH", "CRITICAL" -> TaskPriority.HIGH
+        "MEDIUM" -> TaskPriority.MEDIUM
+        "LOW", "NORMAL" -> TaskPriority.LOW
+        else -> TaskPriority.MEDIUM
+    }
 
     @TypeConverter
     fun fromCategory(category: TaskCategory): String = category.name
@@ -21,20 +27,62 @@ class LivePinConverters {
     @TypeConverter
     fun toCategory(value: String): TaskCategory =
         runCatching { TaskCategory.valueOf(value) }.getOrDefault(TaskCategory.PERSONAL)
+
+    @TypeConverter
+    fun fromExpenseCategory(category: ExpenseCategory): String = category.name
+
+    @TypeConverter
+    fun toExpenseCategory(value: String): ExpenseCategory =
+        runCatching { ExpenseCategory.valueOf(value) }.getOrDefault(ExpenseCategory.OTHER)
 }
 
 @Database(
-    entities = [ReminderTaskEntity::class, SubTaskEntity::class],
-    version = 1,
+    entities = [ReminderTaskEntity::class, SubTaskEntity::class, ExpenseEntryEntity::class],
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(LivePinConverters::class)
 abstract class LivePinDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
+    abstract fun expenseDao(): ExpenseDao
 
     companion object {
         @Volatile
         private var INSTANCE: LivePinDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE reminder_tasks ADD COLUMN timerStartMillis INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS daily_expenses (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        category TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        dayKey TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE reminder_tasks ADD COLUMN sourceApp TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
 
         fun getInstance(context: Context): LivePinDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -42,7 +90,10 @@ abstract class LivePinDatabase : RoomDatabase() {
                     context.applicationContext,
                     LivePinDatabase::class.java,
                     "livepin_reminders.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

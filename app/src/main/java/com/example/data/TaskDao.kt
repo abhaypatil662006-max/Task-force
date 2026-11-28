@@ -17,8 +17,9 @@ interface TaskDao {
         WHERE isCompleted = 0
         ORDER BY isLivePinned DESC,
                  CASE priority
+                     WHEN 'HIGH' THEN 3
                      WHEN 'CRITICAL' THEN 3
-                     WHEN 'HIGH' THEN 2
+                     WHEN 'MEDIUM' THEN 2
                      ELSE 1
                  END DESC,
                  CASE WHEN dueAtMillis IS NULL THEN 1 ELSE 0 END ASC,
@@ -44,8 +45,9 @@ interface TaskDao {
         SELECT * FROM reminder_tasks
         WHERE isCompleted = 0 AND isLivePinned = 1
         ORDER BY CASE priority
+                     WHEN 'HIGH' THEN 3
                      WHEN 'CRITICAL' THEN 3
-                     WHEN 'HIGH' THEN 2
+                     WHEN 'MEDIUM' THEN 2
                      ELSE 1
                  END DESC,
                  CASE WHEN dueAtMillis IS NULL THEN 1 ELSE 0 END ASC,
@@ -107,8 +109,8 @@ interface TaskDao {
     @Query("UPDATE reminder_tasks SET isLivePinned = :isPinned WHERE id = :taskId")
     suspend fun setLivePinned(taskId: Long, isPinned: Boolean)
 
-    @Query("UPDATE reminder_tasks SET dueAtMillis = :newDueAt, isLivePinned = 1 WHERE id = :taskId")
-    suspend fun snoozeTask(taskId: Long, newDueAt: Long)
+    @Query("UPDATE reminder_tasks SET dueAtMillis = :newDueAt, timerStartMillis = :startedAt, isLivePinned = 1 WHERE id = :taskId")
+    suspend fun snoozeTask(taskId: Long, newDueAt: Long, startedAt: Long = System.currentTimeMillis())
 
     @Query("SELECT COUNT(*) FROM reminder_tasks WHERE isCompleted = 1")
     fun observeCompletedCount(): Flow<Int>

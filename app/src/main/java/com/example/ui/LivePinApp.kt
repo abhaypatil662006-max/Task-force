@@ -4,9 +4,19 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -14,18 +24,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -36,17 +45,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,9 +61,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -67,29 +73,97 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.capsule.CapsuleNavigationTarget
 import com.example.data.TaskWithSubTasks
+import com.example.ui.components.AmbientAuroraBackdrop
+import com.example.ui.components.BackdropPickerSheet
+import com.example.ui.components.DynamicCameraCapsule
+import com.example.ui.components.FloatingGlossNavBar
+import com.example.ui.components.GlossNavItem
 import com.example.ui.components.TaskEditorSheet
+import com.example.ui.components.springPressScale
+import com.example.ui.screens.DailyMoneyScreen
 import com.example.ui.screens.DoneArchiveScreen
 import com.example.ui.screens.LiveSetupScreen
 import com.example.ui.screens.LiveTasksScreen
+import com.example.ui.theme.LivePinTheme
+import com.example.ui.theme.LocalLivePinStyle
 import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SignalCrimson
 import com.example.ui.theme.SignalCrimsonBright
+import com.example.widget.LiveCapsuleWidgetProvider
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LivePinApp(
-    viewModel: LivePinViewModel
+    viewModel: LivePinViewModel,
+    openQuickAddTrigger: Int = 0,
+    openMoneyTabTrigger: Int = 0
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LivePinTheme(settings = uiState.settings) {
+        LivePinAppContent(
+            uiState = uiState,
+            viewModel = viewModel,
+            openQuickAddTrigger = openQuickAddTrigger,
+            openMoneyTabTrigger = openMoneyTabTrigger
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LivePinAppContent(
+    uiState: LivePinUiState,
+    viewModel: LivePinViewModel,
+    openQuickAddTrigger: Int,
+    openMoneyTabTrigger: Int
 ) {
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val style = LocalLivePinStyle.current
+    val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.LIVE) }
     var showEditorSheet by remember { mutableStateOf(false) }
+    var showBackdropSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskWithSubTasks?>(null) }
+
+    val backdropPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.setCustomBackdropPhoto(uri) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Custom background applied" else "Unable to load selected image"
+                    )
+                }
+            }
+        }
+    }
+
+    val launchBackdropPhotoPicker: () -> Unit = {
+        backdropPhotoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    LaunchedEffect(openQuickAddTrigger) {
+        if (openQuickAddTrigger > 0) {
+            currentTab = AppTab.LIVE
+            editingTask = null
+            showEditorSheet = true
+        }
+    }
+
+    LaunchedEffect(openMoneyTabTrigger) {
+        if (openMoneyTabTrigger > 0) {
+            currentTab = AppTab.MONEY
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -114,12 +188,10 @@ fun LivePinApp(
         }
     }
 
-    // Refresh Android 16/17 Live Updates & OnePlus battery/alarm readiness whenever returning from Settings
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshDiagnostics(context)
     }
 
-    // Request notification permission once on initial launch if not yet granted on Android 13–17
     LaunchedEffect(Unit) {
         viewModel.refreshDiagnostics(context)
         val status = com.example.livealert.LiveDiagnostics.inspect(context)
@@ -128,270 +200,403 @@ fun LivePinApp(
         }
     }
 
-    // Predictive Back support for secondary tabs
     BackHandler(enabled = currentTab != AppTab.LIVE) {
         currentTab = AppTab.LIVE
     }
 
-    // Android 16 & 17 Adaptive Layout: NavigationRail on medium/expanded screens (sw >= 600dp), NavigationBar on phones
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 600.dp
+    val hasOverdue = uiState.activeTasks.any { it.timeProgress(uiState.nowMillis)?.isOverdue == true } ||
+        uiState.dailySpendSummary.isOverBudget
+    val navItems = listOf(
+        GlossNavItem(
+            label = stringResource(R.string.nav_live),
+            selectedIcon = Icons.Rounded.NotificationsActive,
+            unselectedIcon = Icons.Outlined.NotificationsActive,
+            activeColor = style.accentBright,
+            badgeCount = uiState.livePinnedTasks.size,
+            testTag = "nav_live_tab"
+        ),
+        GlossNavItem(
+            label = stringResource(R.string.nav_money),
+            selectedIcon = Icons.Rounded.AccountBalanceWallet,
+            unselectedIcon = Icons.Outlined.AccountBalanceWallet,
+            activeColor = if (uiState.dailySpendSummary.isOverBudget) SignalCrimsonBright else MintPulse,
+            badgeCount = if (uiState.dailySpendSummary.isOverBudget) 1 else 0,
+            testTag = "nav_money_tab"
+        ),
+        GlossNavItem(
+            label = stringResource(R.string.nav_done),
+            selectedIcon = Icons.Rounded.CheckCircle,
+            unselectedIcon = Icons.Outlined.CheckCircle,
+            activeColor = MintPulse,
+            testTag = "nav_done_tab"
+        ),
+        GlossNavItem(
+            label = stringResource(R.string.nav_setup),
+            selectedIcon = Icons.Rounded.Tune,
+            unselectedIcon = Icons.Outlined.Tune,
+            activeColor = style.accentBright,
+            testTag = "nav_setup_tab"
+        )
+    )
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (useNavigationRail) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxHeight()
-                ) {
-                    Spacer(Modifier.size(16.dp))
-                    NavigationRailItem(
-                        selected = currentTab == AppTab.LIVE,
-                        onClick = { currentTab = AppTab.LIVE },
-                        icon = {
-                            LiveTabIcon(
-                                selected = currentTab == AppTab.LIVE,
-                                pinnedCount = uiState.livePinnedTasks.size
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_live)) },
-                        modifier = Modifier.testTag("nav_live_tab")
-                    )
-                    NavigationRailItem(
-                        selected = currentTab == AppTab.DONE,
-                        onClick = { currentTab = AppTab.DONE },
-                        icon = {
-                            Icon(
-                                imageVector = if (currentTab == AppTab.DONE) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
-                                contentDescription = stringResource(R.string.nav_done)
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_done)) },
-                        modifier = Modifier.testTag("nav_done_tab")
-                    )
-                    NavigationRailItem(
-                        selected = currentTab == AppTab.SETUP,
-                        onClick = { currentTab = AppTab.SETUP },
-                        icon = {
-                            Icon(
-                                imageVector = if (currentTab == AppTab.SETUP) Icons.Rounded.Tune else Icons.Outlined.Tune,
-                                contentDescription = stringResource(R.string.nav_setup)
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_setup)) },
-                        modifier = Modifier.testTag("nav_setup_tab")
-                    )
-                }
-            }
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Living glossy ambient aurora backdrop behind all screens
+        AmbientAuroraBackdrop(
+            hasOverdue = hasOverdue,
+            hasActiveLive = uiState.livePinnedTasks.isNotEmpty(),
+            isDoneTab = currentTab == AppTab.DONE
+        )
 
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (uiState.livePinnedTasks.isNotEmpty()) SignalCrimsonBright
-                                            else MintPulse
-                                        )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 600.dp
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useNavigationRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Spacer(Modifier.size(16.dp))
+                        NavigationRailItem(
+                            selected = currentTab == AppTab.LIVE,
+                            onClick = { currentTab = AppTab.LIVE },
+                            icon = {
+                                LiveTabIcon(
+                                    selected = currentTab == AppTab.LIVE,
+                                    pinnedCount = uiState.livePinnedTasks.size,
+                                    badgeColor = style.accentPrimary
                                 )
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.headlineMedium
-                                )
-                            }
-                        },
-                        actions = {
-                            val badgeText = if (uiState.livePinnedTasks.isNotEmpty()) {
-                                "${uiState.livePinnedTasks.size} LIVE"
-                            } else {
-                                "READY"
-                            }
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (uiState.livePinnedTasks.isNotEmpty()) SignalCrimsonBright else MintPulse,
-                                modifier = Modifier.padding(end = 16.dp)
-                            )
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
-                        )
-                    )
-                },
-                bottomBar = {
-                    if (!useNavigationRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                            modifier = Modifier.navigationBarsPadding()
-                        ) {
-                            NavigationBarItem(
-                                selected = currentTab == AppTab.LIVE,
-                                onClick = { currentTab = AppTab.LIVE },
-                                icon = {
-                                    LiveTabIcon(
-                                        selected = currentTab == AppTab.LIVE,
-                                        pinnedCount = uiState.livePinnedTasks.size
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_live)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = SignalCrimsonBright,
-                                    selectedTextColor = SignalCrimsonBright,
-                                    indicatorColor = SignalCrimson.copy(alpha = 0.16f)
-                                ),
-                                modifier = Modifier.testTag("nav_live_tab")
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == AppTab.DONE,
-                                onClick = { currentTab = AppTab.DONE },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (currentTab == AppTab.DONE) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
-                                        contentDescription = stringResource(R.string.nav_done)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_done)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MintPulse,
-                                    selectedTextColor = MintPulse,
-                                    indicatorColor = MintPulse.copy(alpha = 0.16f)
-                                ),
-                                modifier = Modifier.testTag("nav_done_tab")
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == AppTab.SETUP,
-                                onClick = { currentTab = AppTab.SETUP },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (currentTab == AppTab.SETUP) Icons.Rounded.Tune else Icons.Outlined.Tune,
-                                        contentDescription = stringResource(R.string.nav_setup)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.nav_setup)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = SignalCrimsonBright,
-                                    selectedTextColor = SignalCrimsonBright,
-                                    indicatorColor = SignalCrimson.copy(alpha = 0.16f)
-                                ),
-                                modifier = Modifier.testTag("nav_setup_tab")
-                            )
-                        }
-                    }
-                },
-                floatingActionButton = {
-                    if (currentTab == AppTab.LIVE) {
-                        ExtendedFloatingActionButton(
-                            onClick = {
-                                editingTask = null
-                                showEditorSheet = true
                             },
-                            containerColor = SignalCrimson,
-                            contentColor = Color.White,
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.testTag("add_reminder_fab"),
+                            label = { Text(stringResource(R.string.nav_live)) },
+                            modifier = Modifier.testTag("nav_live_tab")
+                        )
+                        NavigationRailItem(
+                            selected = currentTab == AppTab.MONEY,
+                            onClick = { currentTab = AppTab.MONEY },
                             icon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = stringResource(R.string.cd_add_reminder)
+                                    imageVector = if (currentTab == AppTab.MONEY) Icons.Rounded.AccountBalanceWallet else Icons.Outlined.AccountBalanceWallet,
+                                    contentDescription = stringResource(R.string.nav_money)
                                 )
                             },
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.action_create_and_pin),
-                                    style = MaterialTheme.typography.labelLarge
+                            label = { Text(stringResource(R.string.nav_money)) },
+                            modifier = Modifier.testTag("nav_money_tab")
+                        )
+                        NavigationRailItem(
+                            selected = currentTab == AppTab.DONE,
+                            onClick = { currentTab = AppTab.DONE },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentTab == AppTab.DONE) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+                                    contentDescription = stringResource(R.string.nav_done)
                                 )
-                            }
+                            },
+                            label = { Text(stringResource(R.string.nav_done)) },
+                            modifier = Modifier.testTag("nav_done_tab")
+                        )
+                        NavigationRailItem(
+                            selected = currentTab == AppTab.SETUP,
+                            onClick = { currentTab = AppTab.SETUP },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentTab == AppTab.SETUP) Icons.Rounded.Tune else Icons.Outlined.Tune,
+                                    contentDescription = stringResource(R.string.nav_setup)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_setup)) },
+                            modifier = Modifier.testTag("nav_setup_tab")
                         )
                     }
                 }
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .widthIn(max = 760.dp)
-                            .fillMaxSize()
-                    ) {
-                        when (currentTab) {
-                            AppTab.LIVE -> LiveTasksScreen(
-                                uiState = uiState,
-                                onSelectFilter = viewModel::selectFilter,
-                                onCreateNew = {
+
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
+                        DynamicCameraCapsule(
+                            capsuleSnapshot = uiState.capsuleSnapshot,
+                            nowMillis = uiState.nowMillis,
+                            capabilities = uiState.capabilities,
+                            onDispatchAction = { action ->
+                                viewModel.dispatchCapsuleAction(action)
+                            },
+                            onSelectProvider = viewModel::selectCapsuleProvider,
+                            onQuickAddAppReminder = { title, sourceApp, dueAtMillis, priority ->
+                                viewModel.quickAddTask(
+                                    title = title,
+                                    pinLive = true,
+                                    dueAtMillis = dueAtMillis,
+                                    priority = priority,
+                                    sourceApp = sourceApp
+                                )
+                                scope.launch {
+                                    val prefix = if (sourceApp.isNotBlank()) "[$sourceApp] " else ""
+                                    snackbarHostState.showSnackbar("Pinned $prefix$title to Live Capsule")
+                                }
+                                if (uiState.capabilities?.notificationsGranted == false) {
+                                    requestNotificationPermission()
+                                }
+                            },
+                            onSelectCapsuleRightStyle = viewModel::setCapsuleRightStyle,
+                            onOpenTarget = { target ->
+                                when (target) {
+                                    CapsuleNavigationTarget.MAIN -> currentTab = AppTab.LIVE
+                                    CapsuleNavigationTarget.MONEY -> currentTab = AppTab.MONEY
+                                    CapsuleNavigationTarget.SETUP -> currentTab = AppTab.SETUP
+                                    CapsuleNavigationTarget.QUICK_ADD_REMINDER -> {
+                                        currentTab = AppTab.LIVE
+                                        editingTask = null
+                                        showEditorSheet = true
+                                    }
+                                }
+                            },
+                            onRequestNotificationPermission = requestNotificationPermission
+                        )
+                    },
+                    bottomBar = {
+                        if (!useNavigationRail) {
+                            FloatingGlossNavBar(
+                                items = navItems,
+                                selectedIndex = currentTab.ordinal,
+                                onSelect = { idx ->
+                                    currentTab = AppTab.entries[idx]
+                                }
+                            )
+                        }
+                    },
+                    floatingActionButton = {
+                        if (currentTab == AppTab.LIVE) {
+                            val fabInteraction = remember { MutableInteractionSource() }
+                            ExtendedFloatingActionButton(
+                                onClick = {
+                                    if (style.hapticsEnabled) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
                                     editingTask = null
                                     showEditorSheet = true
                                 },
-                                onOpenTask = { item ->
-                                    editingTask = item
-                                    showEditorSheet = true
+                                interactionSource = fabInteraction,
+                                containerColor = style.accentPrimary,
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .springPressScale(interactionSource = fabInteraction)
+                                    .shadow(
+                                        elevation = 14.dp,
+                                        shape = RoundedCornerShape(20.dp),
+                                        ambientColor = style.accentPrimary,
+                                        spotColor = style.accentBright
+                                    )
+                                    .testTag("add_reminder_fab"),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = stringResource(R.string.cd_add_reminder)
+                                    )
                                 },
-                                onCompleteTask = { id ->
-                                    viewModel.completeTask(id)
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Marked completed & cleared from live bar")
-                                    }
-                                },
-                                onTogglePin = { id, pin ->
-                                    viewModel.toggleLivePin(id, pin)
-                                    if (pin && uiState.capabilities?.notificationsGranted == false) {
-                                        requestNotificationPermission()
-                                    }
-                                },
-                                onFocusInCapsule = viewModel::focusTaskInCapsule,
-                                onCycleNext = viewModel::cycleNextLiveFocus,
-                                onSnoozeTask = { id ->
-                                    viewModel.snoozeTask(id, 10)
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Live countdown extended by 10 minutes")
-                                    }
-                                },
-                                onToggleSubTask = viewModel::toggleSubTask,
-                                onOpenSetup = { currentTab = AppTab.SETUP },
-                                onRequestNotificationPermission = requestNotificationPermission
-                            )
-
-                            AppTab.DONE -> DoneArchiveScreen(
-                                completedTasks = uiState.completedTasks,
-                                onRestoreTaskLive = { id ->
-                                    viewModel.restoreTask(id, pinLive = true)
-                                    currentTab = AppTab.LIVE
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Reminder re-pinned to live status bar")
-                                    }
-                                },
-                                onDeleteTask = viewModel::deleteTask,
-                                onClearAllCompleted = viewModel::clearCompletedTasks
-                            )
-
-                            AppTab.SETUP -> LiveSetupScreen(
-                                settings = uiState.settings,
-                                capabilities = uiState.capabilities,
-                                onRequestNotificationPermission = requestNotificationPermission,
-                                onToggleSwipeGuard = viewModel::setSwipeGuardEnabled,
-                                onToggleIndividualPins = viewModel::setPinEachTaskSeparately,
-                                onToggleChronometer = viewModel::setShowChronometerInPill,
-                                onToggleVibrate = viewModel::setVibrateOnTrigger,
-                                onTestLiveAlert = {
-                                    viewModel.triggerTestLiveAlert()
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Live Alert pinned! Check your OnePlus status bar pill.")
-                                    }
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.action_create_and_pin),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             )
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxSize()
+                        ) {
+                            AnimatedContent(
+                                targetState = currentTab,
+                                transitionSpec = {
+                                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                    (fadeIn(tween(220)) +
+                                        slideInHorizontally(
+                                            initialOffsetX = { it / 8 * direction },
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        ) +
+                                        scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
+                                        (fadeOut(tween(150)) +
+                                            slideOutHorizontally(
+                                                targetOffsetX = { -it / 10 * direction },
+                                                animationSpec = tween(160)
+                                            ))
+                                },
+                                label = "tab_fluid_transition"
+                            ) { tab ->
+                                when (tab) {
+                                    AppTab.LIVE -> LiveTasksScreen(
+                                        uiState = uiState,
+                                        onSelectFilter = viewModel::selectFilter,
+                                        onQuickAddTask = { title, pinLive, dueAtMillis, priority ->
+                                            viewModel.quickAddTask(title, pinLive, dueAtMillis, priority)
+                                            if (pinLive && uiState.capabilities?.notificationsGranted == false) {
+                                                requestNotificationPermission()
+                                            }
+                                        },
+                                        onCreateNew = {
+                                            editingTask = null
+                                            showEditorSheet = true
+                                        },
+                                        onOpenTask = { item ->
+                                            editingTask = item
+                                            showEditorSheet = true
+                                        },
+                                        onCompleteTask = { id ->
+                                            viewModel.completeTask(id)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Marked completed & cleared from live bar")
+                                            }
+                                        },
+                                        onTogglePin = { id, pin ->
+                                            viewModel.toggleLivePin(id, pin)
+                                            if (pin && uiState.capabilities?.notificationsGranted == false) {
+                                                requestNotificationPermission()
+                                            }
+                                        },
+                                        onFocusInCapsule = viewModel::focusTaskInCapsule,
+                                        onCycleNext = viewModel::cycleNextLiveFocus,
+                                        onSnoozeTask = { id ->
+                                            val mins = uiState.settings.defaultSnoozeMinutes
+                                            viewModel.snoozeTask(id, mins)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Live countdown extended by $mins minutes")
+                                            }
+                                        },
+                                        onToggleSubTask = viewModel::toggleSubTask,
+                                        onOpenMoneyTab = { currentTab = AppTab.MONEY },
+                                        onQuickLogExpense = { amt, label ->
+                                            viewModel.addExpense(amt, label)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Logged ${uiState.dailySpendSummary.currencySymbol}${amt.toInt()}")
+                                            }
+                                        },
+                                        onUpdateMonthlyBudget = { amount ->
+                                            viewModel.setMonthlyBudget(amount)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    if (amount <= 0.0) {
+                                                        "Monthly budget reset to Auto (Daily × Days)"
+                                                    } else {
+                                                        "Monthly budget updated"
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onOpenBackdropPicker = { showBackdropSheet = true },
+                                        onOpenSetup = { currentTab = AppTab.SETUP },
+                                        onRequestNotificationPermission = requestNotificationPermission
+                                    )
+
+                                    AppTab.MONEY -> DailyMoneyScreen(
+                                        summary = uiState.dailySpendSummary,
+                                        pinDailyBudgetLive = uiState.settings.pinDailyBudgetLive,
+                                        autoTrackTransactionMessages = uiState.settings.autoTrackTransactionMessages,
+                                        notificationListenerGranted = uiState.capabilities?.notificationListenerGranted == true,
+                                        onAddExpense = { amount, title, category ->
+                                            viewModel.addExpense(amount, title, category)
+                                        },
+                                        onDeleteExpense = viewModel::deleteExpense,
+                                        onClearToday = {
+                                            viewModel.clearTodayExpenses()
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Today's spending log reset")
+                                            }
+                                        },
+                                        onUpdateBudget = { amount, symbol ->
+                                            viewModel.setDailyBudget(amount, symbol)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Daily spend limit updated")
+                                            }
+                                        },
+                                        onTogglePinBudgetLive = viewModel::setPinDailyBudgetLive,
+                                        onToggleAutoTrackTransactions = viewModel::setAutoTrackTransactionMessages,
+                                        onImportTransactionMessage = { rawMsg, onResult ->
+                                            viewModel.importTransactionMessage(rawMsg) { parsed ->
+                                                onResult(parsed)
+                                                if (parsed != null) {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            "Auto-logged ${uiState.dailySpendSummary.currencySymbol}${parsed.amount.toInt()} (${parsed.merchant})"
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+
+                                    AppTab.DONE -> DoneArchiveScreen(
+                                        completedTasks = uiState.completedTasks,
+                                        onRestoreTaskLive = { id ->
+                                            viewModel.restoreTask(id, pinLive = true)
+                                            currentTab = AppTab.LIVE
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Reminder re-pinned to live status bar")
+                                            }
+                                        },
+                                        onDeleteTask = viewModel::deleteTask,
+                                        onClearAllCompleted = viewModel::clearCompletedTasks
+                                    )
+
+                                    AppTab.SETUP -> LiveSetupScreen(
+                                        settings = uiState.settings,
+                                        capabilities = uiState.capabilities,
+                                        onRequestNotificationPermission = requestNotificationPermission,
+                                        onToggleSwipeGuard = viewModel::setSwipeGuardEnabled,
+                                        onToggleFloatingOverlay = viewModel::setFloatingIslandOverlayEnabled,
+                                        onTogglePinDailyBudgetLive = viewModel::setPinDailyBudgetLive,
+                                        onToggleAutoTrackTransactions = viewModel::setAutoTrackTransactionMessages,
+                                        onToggleKeepPinnedWhenEmpty = viewModel::setKeepPinnedWhenEmpty,
+                                        onToggleIndividualPins = viewModel::setPinEachTaskSeparately,
+                                        onToggleChronometer = viewModel::setShowChronometerInPill,
+                                        onToggleVibrate = viewModel::setVibrateOnTrigger,
+                                        onSelectThemeMode = viewModel::setThemeMode,
+                                        onSelectAccentPreset = viewModel::setAccentPreset,
+                                        onSelectBackdropStyle = viewModel::setBackdropStyle,
+                                        onPickCustomBackdropPhoto = launchBackdropPhotoPicker,
+                                        onSelectCapsuleRightStyle = viewModel::setCapsuleRightStyle,
+                                        onSelectGlossIntensity = viewModel::setGlossIntensity,
+                                        onSelectCardRoundness = viewModel::setCardRoundness,
+                                        onSelectCardDensity = viewModel::setCardDensity,
+                                        onToggleAurora = viewModel::setAuroraEnabled,
+                                        onToggleFluidMotion = viewModel::setFluidMotionEnabled,
+                                        onToggleHaptics = viewModel::setHapticsEnabled,
+                                        onSelectDefaultSnooze = viewModel::setDefaultSnoozeMinutes,
+                                        onRequestPinHomeWidget = {
+                                            val launched = LiveCapsuleWidgetProvider.requestPinWidget(context)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    if (launched) {
+                                                        "Confirm to place the Live Capsule widget on your Home Screen."
+                                                    } else {
+                                                        "Long-press your Home Screen → Widgets → LivePin to place the widget."
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onTestLiveAlert = {
+                                            viewModel.triggerTestLiveAlert()
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Live Alert pinned! Check your status bar pill.")
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -406,7 +611,7 @@ fun LivePinApp(
                 showEditorSheet = false
                 editingTask = null
             },
-            onSave = { existingId, title, notes, category, priority, dueAtMillis, isLivePinned, subTasks ->
+            onSave = { existingId, title, notes, category, priority, dueAtMillis, isLivePinned, subTasks, sourceApp ->
                 viewModel.saveTask(
                     existingId = existingId,
                     title = title,
@@ -415,7 +620,8 @@ fun LivePinApp(
                     priority = priority,
                     dueAtMillis = dueAtMillis,
                     isLivePinned = isLivePinned,
-                    subTasks = subTasks
+                    subTasks = subTasks,
+                    sourceApp = sourceApp
                 )
                 if (isLivePinned && uiState.capabilities?.notificationsGranted == false) {
                     requestNotificationPermission()
@@ -426,18 +632,29 @@ fun LivePinApp(
             }
         )
     }
+
+    if (showBackdropSheet) {
+        BackdropPickerSheet(
+            selectedStyle = uiState.settings.backdropStyle,
+            hasCustomPhoto = uiState.settings.customBackdropPath.isNotBlank(),
+            onSelectBackdrop = viewModel::setBackdropStyle,
+            onPickCustomPhoto = launchBackdropPhotoPicker,
+            onDismiss = { showBackdropSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun LiveTabIcon(
     selected: Boolean,
-    pinnedCount: Int
+    pinnedCount: Int,
+    badgeColor: Color
 ) {
     BadgedBox(
         badge = {
             if (pinnedCount > 0) {
                 Badge(
-                    containerColor = SignalCrimson,
+                    containerColor = badgeColor,
                     contentColor = Color.White
                 ) {
                     Text(pinnedCount.toString())

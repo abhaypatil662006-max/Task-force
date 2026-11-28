@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_livepin_artwork_1795794449906"
+        android:drawable="@drawable/livepin_logo_redesign_1795864006171"
         android:gravity="center" />
 </layer-list>

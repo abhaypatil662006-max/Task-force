@@ -8,9 +8,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Relation
 
 enum class TaskPriority(val label: String, val weight: Int) {
-    CRITICAL("Critical", 3),
-    HIGH("High", 2),
-    NORMAL("Normal", 1)
+    LOW("Low", 1),
+    MEDIUM("Medium", 2),
+    HIGH("High", 3)
 }
 
 enum class TaskCategory(val label: String) {
@@ -27,12 +27,14 @@ data class ReminderTaskEntity(
     val title: String,
     val notes: String = "",
     val category: TaskCategory = TaskCategory.PERSONAL,
-    val priority: TaskPriority = TaskPriority.HIGH,
+    val priority: TaskPriority = TaskPriority.MEDIUM,
     val dueAtMillis: Long? = null,
     val isLivePinned: Boolean = true,
     val isCompleted: Boolean = false,
     val completedAtMillis: Long? = null,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val timerStartMillis: Long = System.currentTimeMillis(),
+    val sourceApp: String = ""
 )
 
 @Entity(
@@ -53,6 +55,17 @@ data class SubTaskEntity(
     val title: String,
     val isDone: Boolean = false,
     val position: Int = 0
+)
+
+data class TimeProgressInfo(
+    val startMillis: Long,
+    val dueAtMillis: Long,
+    val elapsedMillis: Long,
+    val totalMillis: Long,
+    val remainingMillis: Long,
+    val fraction: Float,
+    val percent: Int,
+    val isOverdue: Boolean
 )
 
 data class TaskWithSubTasks(
@@ -78,12 +91,111 @@ data class TaskWithSubTasks(
         } else {
             completedSubTaskCount.toFloat() / subTasks.size.toFloat()
         }
+
+    fun timeProgress(nowMillis: Long): TimeProgressInfo? {
+        val due = task.dueAtMillis ?: return null
+        val start = when {
+            task.timerStartMillis > 0L && task.timerStartMillis < due -> task.timerStartMillis
+            task.createdAtMillis < due -> task.createdAtMillis
+            else -> due - 60_000L
+        }
+        val total = (due - start).coerceAtLeast(1_000L)
+        val elapsed = (nowMillis - start).coerceIn(0L, total)
+        val fraction = (elapsed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        val percent = (fraction * 100f).toInt().coerceIn(0, 100)
+        return TimeProgressInfo(
+            startMillis = start,
+            dueAtMillis = due,
+            elapsedMillis = elapsed,
+            totalMillis = total,
+            remainingMillis = due - nowMillis,
+            fraction = fraction,
+            percent = percent,
+            isOverdue = nowMillis >= due
+        )
+    }
+}
+
+enum class AppThemeMode(val label: String) {
+    SYSTEM("Auto"),
+    DARK("Dark"),
+    LIGHT("Light")
+}
+
+enum class AccentPreset(
+    val label: String,
+    val primaryHex: Long,
+    val brightHex: Long
+) {
+    CRIMSON("Crimson", 0xFFEB0028L, 0xFFFF2B4AL),
+    COBALT("Cobalt", 0xFF2970FFL, 0xFF5A9BFFL),
+    EMERALD("Emerald", 0xFF00B889L, 0xFF00E5ACL),
+    AMETHYST("Orchid", 0xFF8B5CF6L, 0xFFB494FFL),
+    SOLAR("Solar", 0xFFEA580CL, 0xFFFF9F2EL)
+}
+
+enum class GlossIntensity(val label: String, val sheenMultiplier: Float) {
+    SUBTLE("Subtle", 0.45f),
+    CRYSTAL("Crystal", 1.0f),
+    LIQUID("Liquid", 1.45f)
+}
+
+enum class CardRoundness(val label: String, val radiusDp: Int) {
+    SHARP("Crisp", 14),
+    SMOOTH("Smooth", 22),
+    PILL("Fluid", 28)
+}
+
+enum class CardDensity(val label: String) {
+    COMPACT("Compact"),
+    COMFORTABLE("Comfy")
+}
+
+enum class CapsuleRightStyle(val label: String, val shortLabel: String) {
+    METRIC("Stat Pill", "Stat"),
+    PROGRESS_RING("Ring Gauge", "Ring"),
+    QUICK_DONE("Quick Tap", "Tap"),
+    MINIMAL("Minimal", "Dot")
+}
+
+enum class AppBackdropStyle(
+    val label: String,
+    val previewTopHex: Long,
+    val previewBottomHex: Long
+) {
+    AURORA("Aurora", 0xFF280B16L, 0xFF0A1428L),
+    MIDNIGHT_MESH("Midnight", 0xFF09122CL, 0xFF1E3A8AL),
+    SUNSET_GLOW("Sunset", 0xFF5A1836L, 0xFFB45309L),
+    EMERALD_MIST("Forest", 0xFF052E26L, 0xFF0F766EL),
+    ROYAL_VELVET("Velvet", 0xFF2E1065L, 0xFF6D28D9L),
+    PURE_MINIMAL("Solid", 0xFF09090DL, 0xFF171720L),
+    CUSTOM_PHOTO("My Photo", 0xFF334155L, 0xFF475569L)
 }
 
 data class LivePinSettings(
     val swipeGuardEnabled: Boolean = true,
+    val floatingIslandOverlayEnabled: Boolean = true,
+    val keepPinnedWhenEmpty: Boolean = false,
     val pinEachTaskSeparately: Boolean = false,
     val showChronometerInPill: Boolean = true,
     val vibrateOnTrigger: Boolean = true,
-    val activeFocusTaskId: Long = -1L
+    val activeFocusTaskId: Long = -1L,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val accentPreset: AccentPreset = AccentPreset.CRIMSON,
+    val glossIntensity: GlossIntensity = GlossIntensity.CRYSTAL,
+    val cardRoundness: CardRoundness = CardRoundness.SMOOTH,
+    val cardDensity: CardDensity = CardDensity.COMFORTABLE,
+    val auroraEnabled: Boolean = true,
+    val fluidMotionEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val defaultSnoozeMinutes: Int = 10,
+    val dailyBudgetAmount: Double = 1000.0,
+    val monthlyBudgetAmount: Double = 0.0,
+    val currencySymbol: String = "₹",
+    val pinDailyBudgetLive: Boolean = true,
+    val autoTrackTransactionMessages: Boolean = true,
+    val capsuleRightStyle: CapsuleRightStyle = CapsuleRightStyle.METRIC,
+    val backdropStyle: AppBackdropStyle = AppBackdropStyle.AURORA,
+    val customBackdropPath: String = "",
+    val customBackdropVersion: Long = 0L
 )

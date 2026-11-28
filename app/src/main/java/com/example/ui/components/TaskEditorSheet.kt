@@ -94,7 +94,8 @@ fun TaskEditorSheet(
         priority: TaskPriority,
         dueAtMillis: Long?,
         isLivePinned: Boolean,
-        subTasks: List<Pair<Long, Pair<String, Boolean>>>
+        subTasks: List<Pair<Long, Pair<String, Boolean>>>,
+        sourceApp: String
     ) -> Unit,
     onDelete: ((Long) -> Unit)? = null
 ) {
@@ -102,11 +103,12 @@ fun TaskEditorSheet(
 
     var title by remember(editingTask) { mutableStateOf(editingTask?.task?.title ?: "") }
     var notes by remember(editingTask) { mutableStateOf(editingTask?.task?.notes ?: "") }
+    var sourceApp by remember(editingTask) { mutableStateOf(editingTask?.task?.sourceApp ?: "") }
     var category by remember(editingTask) {
         mutableStateOf(editingTask?.task?.category ?: TaskCategory.URGENT)
     }
     var priority by remember(editingTask) {
-        mutableStateOf(editingTask?.task?.priority ?: TaskPriority.HIGH)
+        mutableStateOf(editingTask?.task?.priority ?: TaskPriority.MEDIUM)
     }
     var isLivePinned by remember(editingTask) {
         mutableStateOf(editingTask?.task?.isLivePinned ?: true)
@@ -326,9 +328,9 @@ fun TaskEditorSheet(
                 ) {
                     TaskPriority.entries.forEach { option ->
                         val chipColor = when (option) {
-                            TaskPriority.CRITICAL -> SignalCrimsonBright
-                            TaskPriority.HIGH -> ElectricAmber
-                            TaskPriority.NORMAL -> MintPulse
+                            TaskPriority.HIGH -> SignalCrimsonBright
+                            TaskPriority.MEDIUM -> ElectricAmber
+                            TaskPriority.LOW -> MintPulse
                         }
                         FilterChip(
                             selected = priority == option,
@@ -338,7 +340,9 @@ fun TaskEditorSheet(
                                 selectedContainerColor = chipColor.copy(alpha = 0.2f),
                                 selectedLabelColor = chipColor
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("editor_priority_${option.name.lowercase()}")
                         )
                     }
                 }
@@ -363,6 +367,40 @@ fun TaskEditorSheet(
                         )
                     }
                 }
+            }
+
+            // Linked App / Source Reminder Tag (so reminders for WhatsApp, Gmail, Calls, etc. shine in Live Capsule)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Linked App / Source (Optional)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("WhatsApp", "Gmail", "Calendar", "Calls", "Instagram", "Slack", "Medicine", "Bills").forEach { appName ->
+                        FilterChip(
+                            selected = sourceApp.equals(appName, ignoreCase = true),
+                            onClick = {
+                                sourceApp = if (sourceApp.equals(appName, ignoreCase = true)) "" else appName
+                            },
+                            label = { Text(appName) },
+                            modifier = Modifier.testTag("editor_source_app_${appName.lowercase()}")
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = sourceApp,
+                    onValueChange = { sourceApp = it },
+                    placeholder = { Text("Or type any app name (e.g. Telegram, Zoom, Bank)…") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_source_app_input")
+                )
             }
 
             // Checklist Subtasks (powers Android 16/17 Notification.ProgressStyle milestones)
@@ -472,7 +510,8 @@ fun TaskEditorSheet(
                             priority,
                             dueAtMillis,
                             isLivePinned,
-                            draftSteps.map { it.id to (it.title to it.isDone) }
+                            draftSteps.map { it.id to (it.title to it.isDone) },
+                            sourceApp.trim()
                         )
                         onDismiss()
                     }

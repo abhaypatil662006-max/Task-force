@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,7 +22,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TaskWithSubTasks
 import com.example.ui.components.CompletedTaskCard
+import com.example.ui.components.GlossyGlassCard
 import com.example.ui.theme.MintPulse
 
 @Composable
@@ -48,10 +50,8 @@ fun DoneArchiveScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.35f)),
+            GlossyGlassCard(
+                accentGlow = MintPulse.copy(alpha = 0.65f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -98,30 +98,37 @@ fun DoneArchiveScreen(
 
         if (completedTasks.isEmpty()) {
             item {
-                Column(
+                GlossyGlassCard(
+                    accentGlow = MintPulse.copy(alpha = 0.35f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 48.dp, horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .animateItem(fadeInSpec = tween(220), fadeOutSpec = tween(180))
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = MintPulse.copy(alpha = 0.7f),
-                        modifier = Modifier.size(56.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.empty_done_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = stringResource(R.string.empty_done_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 44.dp, horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = MintPulse.copy(alpha = 0.85f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.empty_done_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stringResource(R.string.empty_done_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         } else {
@@ -129,13 +136,21 @@ fun DoneArchiveScreen(
                 CompletedTaskCard(
                     item = item,
                     onRestoreLive = { onRestoreTaskLive(item.task.id) },
-                    onDelete = { onDeleteTask(item.task.id) }
+                    onDelete = { onDeleteTask(item.task.id) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(220),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        fadeOutSpec = tween(190)
+                    )
                 )
             }
         }
 
         item {
-            Spacer(Modifier.height(80.dp))
+            Spacer(Modifier.height(96.dp))
         }
     }
 }

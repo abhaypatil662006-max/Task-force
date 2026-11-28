@@ -26,7 +26,7 @@ class LivePinDismissReceiver : BroadcastReceiver() {
                 val pinned = LivePinDatabase.getInstance(context.applicationContext)
                     .taskDao()
                     .getActiveLivePinnedTasksOnce()
-                if (pinned.isNotEmpty()) {
+                if (pinned.isNotEmpty() || settings.keepPinnedWhenEmpty || settings.pinDailyBudgetLive) {
                     LivePinService.requestSync(
                         context = context.applicationContext,
                         action = LivePinService.ACTION_REPIN_AFTER_DISMISS,
@@ -91,8 +91,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     scheduler.scheduleForTask(task)
                 }
 
+                val settings = SettingsDataStore(appContext).getSettingsOnce()
                 val pinned = dao.getActiveLivePinnedTasksOnce()
-                if (pinned.isNotEmpty()) {
+                if (pinned.isNotEmpty() || settings.keepPinnedWhenEmpty || settings.pinDailyBudgetLive) {
                     LivePinService.requestSync(appContext, LivePinService.ACTION_SYNC)
                 }
             } finally {

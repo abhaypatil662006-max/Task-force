@@ -1,15 +1,26 @@
 package com.example
 
 import android.app.Application
+import com.example.capsule.BudgetTrackerReminderProvider
+import com.example.capsule.CountdownTimerReminderProvider
+import com.example.capsule.LiveCapsuleRegistry
+import com.example.capsule.TaskManagerReminderProvider
 import com.example.data.LivePinDatabase
 import com.example.data.SettingsDataStore
 import com.example.data.TaskRepository
 import com.example.livealert.LiveNotificationChannels
+import com.example.livealert.LivePinService
 import com.example.livealert.ReminderAlarmScheduler
 
 class LivePinApplication : Application() {
 
     lateinit var taskRepository: TaskRepository
+        private set
+
+    lateinit var capsuleRegistry: LiveCapsuleRegistry
+        private set
+
+    lateinit var countdownTimerProvider: CountdownTimerReminderProvider
         private set
 
     override fun onCreate() {
@@ -21,8 +32,28 @@ class LivePinApplication : Application() {
         taskRepository = TaskRepository(
             context = applicationContext,
             taskDao = database.taskDao(),
+            expenseDao = database.expenseDao(),
             settingsStore = settingsStore,
             alarmScheduler = alarmScheduler
         )
+
+        capsuleRegistry = LiveCapsuleRegistry(
+            onSyncRequested = { LivePinService.requestSync(applicationContext) }
+        )
+
+        val taskManagerProvider = TaskManagerReminderProvider(
+            taskDao = database.taskDao(),
+            settingsStore = settingsStore,
+            alarmScheduler = alarmScheduler
+        )
+        val budgetTrackerProvider = BudgetTrackerReminderProvider(
+            expenseDao = database.expenseDao(),
+            settingsStore = settingsStore
+        )
+        countdownTimerProvider = CountdownTimerReminderProvider(applicationContext)
+
+        capsuleRegistry.registerProvider(taskManagerProvider)
+        capsuleRegistry.registerProvider(budgetTrackerProvider)
+        capsuleRegistry.registerProvider(countdownTimerProvider)
     }
 }

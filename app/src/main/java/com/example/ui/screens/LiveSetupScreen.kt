@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +26,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AppSettingsAlt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,24 +49,41 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AccentPreset
+import com.example.data.AppBackdropStyle
+import com.example.data.AppThemeMode
+import com.example.data.CapsuleRightStyle
+import com.example.data.CardDensity
+import com.example.data.CardRoundness
+import com.example.data.GlossIntensity
 import com.example.data.LivePinSettings
 import com.example.livealert.LiveCapabilitiesStatus
 import com.example.livealert.LiveDiagnostics
+import com.example.ui.components.BackdropPickerSection
+import com.example.ui.components.GlossyGlassCard
 import com.example.ui.theme.ElectricAmber
+import com.example.ui.theme.LocalLivePinStyle
 import com.example.ui.theme.MintPulse
-import com.example.ui.theme.SignalCrimson
-import com.example.ui.theme.SignalCrimsonBright
+import com.example.widget.LiveCapsuleWidgetProvider
 
 @Composable
 fun LiveSetupScreen(
@@ -61,29 +91,267 @@ fun LiveSetupScreen(
     capabilities: LiveCapabilitiesStatus?,
     onRequestNotificationPermission: () -> Unit,
     onToggleSwipeGuard: (Boolean) -> Unit,
+    onToggleFloatingOverlay: (Boolean) -> Unit,
+    onTogglePinDailyBudgetLive: (Boolean) -> Unit,
+    onToggleAutoTrackTransactions: (Boolean) -> Unit,
+    onToggleKeepPinnedWhenEmpty: (Boolean) -> Unit,
     onToggleIndividualPins: (Boolean) -> Unit,
     onToggleChronometer: (Boolean) -> Unit,
     onToggleVibrate: (Boolean) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectAccentPreset: (AccentPreset) -> Unit,
+    onSelectBackdropStyle: (AppBackdropStyle) -> Unit,
+    onPickCustomBackdropPhoto: () -> Unit,
+    onSelectCapsuleRightStyle: (CapsuleRightStyle) -> Unit,
+    onSelectGlossIntensity: (GlossIntensity) -> Unit,
+    onSelectCardRoundness: (CardRoundness) -> Unit,
+    onSelectCardDensity: (CardDensity) -> Unit,
+    onToggleAurora: (Boolean) -> Unit,
+    onToggleFluidMotion: (Boolean) -> Unit,
+    onToggleHaptics: (Boolean) -> Unit,
+    onSelectDefaultSnooze: (Int) -> Unit,
+    onRequestPinHomeWidget: () -> Unit,
     onTestLiveAlert: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val style = LocalLivePinStyle.current
+    val haptic = LocalHapticFeedback.current
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header Banner Card
+        // 1. APPEARANCE & GLOSS CUSTOMIZATION STUDIO
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            Text(
+                text = "APPEARANCE & GLOSS STUDIO",
+                style = MaterialTheme.typography.labelMedium,
+                color = style.accentBright,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        item {
+            GlossyGlassCard(
+                accentGlow = style.accentPrimary.copy(alpha = 0.72f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(style.accentPrimary.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = null,
+                                tint = style.accentBright
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Customize LivePin",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Colors, liquid glass sheen, corners & motion update live.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Accent Color Swatches (Glossy Glowing Orbs)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Accent Glow",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AccentPreset.entries.forEach { preset ->
+                                val selected = settings.accentPreset == preset
+                                val primary = Color(preset.primaryHex)
+                                val bright = Color(preset.brightHex)
+                                val orbScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.14f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "accent_orb_${preset.name}"
+                                )
+
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .graphicsLayer {
+                                                scaleX = orbScale
+                                                scaleY = orbScale
+                                            }
+                                            .shadow(
+                                                elevation = if (selected) 12.dp else 4.dp,
+                                                shape = CircleShape,
+                                                ambientColor = bright,
+                                                spotColor = bright
+                                            )
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    listOf(bright, primary)
+                                                )
+                                            )
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                                shape = CircleShape
+                                            )
+                                            .clickable {
+                                                if (style.hapticsEnabled) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                onSelectAccentPreset(preset)
+                                            }
+                                            .testTag("accent_preset_${preset.name.lowercase()}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = preset.label,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) bright else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // App Background / Wallpaper Picker
+                    BackdropPickerSection(
+                        selectedStyle = settings.backdropStyle,
+                        hasCustomPhoto = settings.customBackdropPath.isNotBlank(),
+                        onSelectBackdrop = onSelectBackdropStyle,
+                        onPickCustomPhoto = onPickCustomBackdropPhoto
+                    )
+
+                    // Live Capsule Steady Indicator Style
+                    SegmentedChoiceRow(
+                        label = "Live Capsule Indicator (Steady)",
+                        options = CapsuleRightStyle.entries.map { it to it.shortLabel },
+                        selected = settings.capsuleRightStyle,
+                        onSelect = onSelectCapsuleRightStyle,
+                        testTagPrefix = "setup_capsule_right_style"
+                    )
+
+                    // Theme Mode Segmented Selector
+                    SegmentedChoiceRow(
+                        label = "Theme Mode",
+                        options = AppThemeMode.entries.map { it to it.label },
+                        selected = settings.themeMode,
+                        onSelect = onSelectThemeMode,
+                        testTagPrefix = "theme_mode"
+                    )
+
+                    // Gloss Intensity Selector
+                    SegmentedChoiceRow(
+                        label = "Glass Gloss Sheen",
+                        options = GlossIntensity.entries.map { it to it.label },
+                        selected = settings.glossIntensity,
+                        onSelect = onSelectGlossIntensity,
+                        testTagPrefix = "gloss_intensity"
+                    )
+
+                    // Card Roundness Selector
+                    SegmentedChoiceRow(
+                        label = "Card Corners",
+                        options = CardRoundness.entries.map { it to it.label },
+                        selected = settings.cardRoundness,
+                        onSelect = onSelectCardRoundness,
+                        testTagPrefix = "card_roundness"
+                    )
+
+                    // Card Density Selector
+                    SegmentedChoiceRow(
+                        label = "List Spacing",
+                        options = CardDensity.entries.map { it to it.label },
+                        selected = settings.cardDensity,
+                        onSelect = onSelectCardDensity,
+                        testTagPrefix = "card_density"
+                    )
+
+                    // Default Snooze / Timer Increment
+                    SegmentedChoiceRow(
+                        label = "Quick Timer / Shade Snooze",
+                        options = listOf(5 to "+5m", 10 to "+10m", 15 to "+15m", 30 to "+30m"),
+                        selected = settings.defaultSnoozeMinutes,
+                        onSelect = onSelectDefaultSnooze,
+                        testTagPrefix = "default_snooze"
+                    )
+
+                    // Motion & Tactile Toggles
+                    SettingsToggleRow(
+                        title = "Living Aurora Backdrop",
+                        description = "Ambient color-reactive glow drifting behind glossy cards.",
+                        checked = settings.auroraEnabled,
+                        testTag = "toggle_aurora",
+                        onCheckedChange = onToggleAurora
+                    )
+                    SettingsToggleRow(
+                        title = "Fluid Motion & Shimmer",
+                        description = "Spring press physics, pulsing live dot, and liquid bar shimmer.",
+                        checked = settings.fluidMotionEnabled,
+                        testTag = "toggle_fluid_motion",
+                        onCheckedChange = onToggleFluidMotion
+                    )
+                    SettingsToggleRow(
+                        title = "Tactile Haptic Feedback",
+                        description = "Subtle vibration responses on card swipes, taps, and capsule morphs.",
+                        checked = settings.hapticsEnabled,
+                        testTag = "toggle_haptics",
+                        onCheckedChange = onToggleHaptics
+                    )
+                }
+            }
+        }
+
+        // 2. ONEPLUS / ANDROID 16-17 LIVE ALERTS HEADER BANNER
+        item {
+            GlossyGlassCard(
+                accentGlow = MintPulse.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -94,13 +362,13 @@ fun LiveSetupScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(SignalCrimson.copy(alpha = 0.16f)),
+                                .background(style.accentPrimary.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Smartphone,
                                 contentDescription = null,
-                                tint = SignalCrimsonBright
+                                tint = style.accentBright
                             )
                         }
                         Column {
@@ -143,7 +411,7 @@ fun LiveSetupScreen(
                                 .testTag("test_live_alert_button"),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SignalCrimson,
+                                containerColor = style.accentPrimary,
                                 contentColor = Color.White
                             )
                         ) {
@@ -177,10 +445,80 @@ fun LiveSetupScreen(
             }
         }
 
-        // System Permissions & OnePlus / Android 16-17 Readiness Checklist
+        // 2B. HOME SCREEN LIVE CAPSULE WIDGET CARD
+        item {
+            GlossyGlassCard(
+                accentGlow = style.accentBright.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_widget_setup_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(style.accentPrimary.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Widgets,
+                                contentDescription = null,
+                                tint = style.accentBright
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Live Capsule Home Widget",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Mirror active tasks, quick Done/Snooze buttons, and daily budget right on your Home Screen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onRequestPinHomeWidget,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("add_home_widget_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = style.accentPrimary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Add Widget to Home Screen",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. SYSTEM PERMISSIONS & ONEPLUS AUTO-LAUNCH READINESS CHECKLIST
         item {
             Text(
-                text = "SYSTEM READINESS",
+                text = "SYSTEM & ONEPLUS READINESS",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
@@ -197,6 +535,26 @@ fun LiveSetupScreen(
                     actionLabel = "Grant",
                     testTag = "perm_notifications_action",
                     onAction = onRequestNotificationPermission
+                )
+
+                CapabilityRow(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    title = "Top-Center Live Alert Pill (Home Screen)",
+                    description = "Displays the floating camera-cutout black pill & frosted expanded card over your Home Screen and other apps.",
+                    isEnabled = capabilities?.overlayPermissionGranted == true,
+                    actionLabel = "Enable",
+                    testTag = "perm_overlay_action",
+                    onAction = { LiveDiagnostics.openOverlayPermissionSettings(context) }
+                )
+
+                CapabilityRow(
+                    icon = Icons.Rounded.Sms,
+                    title = "Transaction Message Reader (Auto Budget)",
+                    description = "Reads incoming bank SMS & UPI payment notifications on-device to automatically deduct daily spend.",
+                    isEnabled = capabilities?.notificationListenerGranted == true,
+                    actionLabel = "Allow",
+                    testTag = "perm_txn_listener_action",
+                    onAction = { LiveDiagnostics.openNotificationListenerSettings(context) }
                 )
 
                 CapabilityRow(
@@ -232,10 +590,21 @@ fun LiveSetupScreen(
                     testTag = "perm_battery_action",
                     onAction = { LiveDiagnostics.openBatteryOptimizationSettings(context) }
                 )
+
+                // Direct App Info shortcut for OnePlus "Allow auto-launch" (from OnePlus LiveReminder Guide)
+                CapabilityRow(
+                    icon = Icons.Rounded.AppSettingsAlt,
+                    title = "App Info & Auto-Launch",
+                    description = "On OnePlus OxygenOS, enable 'Allow auto-launch' in App Info so pinned tasks persist after restarts.",
+                    isEnabled = false,
+                    actionLabel = "Open",
+                    testTag = "perm_app_info_action",
+                    onAction = { LiveDiagnostics.openAppInfoSettings(context) }
+                )
             }
         }
 
-        // Continuous Notification Behavior Controls
+        // 4. CONTINUOUS NOTIFICATION ENGINE CONTROLS
         item {
             Text(
                 text = "CONTINUOUS NOTIFICATION ENGINE",
@@ -246,19 +615,50 @@ fun LiveSetupScreen(
         }
 
         item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            GlossyGlassCard(
+                accentGlow = style.accentPrimary.copy(alpha = 0.35f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    SettingsToggleRow(
+                        title = "Floating Camera Live Alert Pill",
+                        description = "Show the interactive top-center black pill and frosted card on your Home Screen whenever tasks are pinned.",
+                        checked = settings.floatingIslandOverlayEnabled,
+                        testTag = "toggle_floating_overlay",
+                        onCheckedChange = { enabled ->
+                            onToggleFloatingOverlay(enabled)
+                            if (enabled && capabilities?.overlayPermissionGranted == false) {
+                                LiveDiagnostics.openOverlayPermissionSettings(context)
+                            }
+                        }
+                    )
+                    SettingsToggleRow(
+                        title = "Pin Daily Spend & Remaining Live",
+                        description = "Keep today's spent & remaining balance pinned in the floating phone-screen capsule & notification bar with overspend warnings.",
+                        checked = settings.pinDailyBudgetLive,
+                        testTag = "toggle_setup_pin_budget",
+                        onCheckedChange = onTogglePinDailyBudgetLive
+                    )
+                    SettingsToggleRow(
+                        title = "Auto-Log Spend From Bank & UPI Alerts",
+                        description = "Automatically detect debit amounts from SMS, GPay, PhonePe, and Paytm notifications on-device.",
+                        checked = settings.autoTrackTransactionMessages,
+                        testTag = "toggle_setup_auto_track_txn",
+                        onCheckedChange = onToggleAutoTrackTransactions
+                    )
                     SettingsToggleRow(
                         title = stringResource(R.string.setup_toggle_swipe_guard),
                         description = stringResource(R.string.setup_toggle_swipe_guard_desc),
                         checked = settings.swipeGuardEnabled,
                         testTag = "toggle_swipe_guard",
                         onCheckedChange = onToggleSwipeGuard
+                    )
+                    SettingsToggleRow(
+                        title = "Keep Capsule Pinned When Clear",
+                        description = "Stay docked in the notification shade with a '+ Quick Pin' inline input even when 0 tasks are pending.",
+                        checked = settings.keepPinnedWhenEmpty,
+                        testTag = "toggle_keep_pinned_empty",
+                        onCheckedChange = onToggleKeepPinnedWhenEmpty
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.setup_toggle_individual),
@@ -286,7 +686,74 @@ fun LiveSetupScreen(
         }
 
         item {
-            Spacer(Modifier.height(72.dp))
+            Spacer(Modifier.height(96.dp))
+        }
+    }
+}
+
+@Composable
+private fun <T> SegmentedChoiceRow(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    testTagPrefix: String
+) {
+    val style = LocalLivePinStyle.current
+    val haptic = LocalHapticFeedback.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f))
+                .border(1.dp, Color.White.copy(alpha = if (style.isDark) 0.08f else 0.35f), RoundedCornerShape(14.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { (value, title) ->
+                val isSelected = value == selected
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) style.accentPrimary else Color.Transparent,
+                    animationSpec = tween(220),
+                    label = "seg_bg_$title"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(220),
+                    label = "seg_txt_$title"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bgColor)
+                        .clickable {
+                            if (style.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onSelect(value)
+                        }
+                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                        .testTag("${testTagPrefix}_${title.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -301,13 +768,8 @@ private fun CapabilityRow(
     testTag: String,
     onAction: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (isEnabled) MintPulse.copy(alpha = 0.35f) else ElectricAmber.copy(alpha = 0.45f)
-        ),
+    GlossyGlassCard(
+        accentGlow = if (isEnabled) MintPulse.copy(alpha = 0.55f) else ElectricAmber.copy(alpha = 0.55f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -322,8 +784,8 @@ private fun CapabilityRow(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isEnabled) MintPulse.copy(alpha = 0.14f)
-                        else ElectricAmber.copy(alpha = 0.14f)
+                        if (isEnabled) MintPulse.copy(alpha = 0.16f)
+                        else ElectricAmber.copy(alpha = 0.16f)
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -363,6 +825,7 @@ private fun CapabilityRow(
                         .height(42.dp)
                         .testTag(testTag),
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ElectricAmber.copy(alpha = 0.45f)),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
@@ -390,10 +853,11 @@ private fun SettingsToggleRow(
     testTag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val style = LocalLivePinStyle.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -416,7 +880,7 @@ private fun SettingsToggleRow(
             modifier = Modifier.testTag(testTag),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = SignalCrimson
+                checkedTrackColor = style.accentPrimary
             )
         )
     }

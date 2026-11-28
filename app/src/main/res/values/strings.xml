@@ -3,8 +3,9 @@
 
     <!-- Navigation -->
     <string name="nav_live">Live</string>
+    <string name="nav_money">Money</string>
     <string name="nav_done">Done</string>
-    <string name="nav_setup">Live Setup</string>
+    <string name="nav_setup">Setup</string>
 
     <!-- Notification Channels -->
     <string name="channel_live_capsule_name">Live Action Alerts</string>
@@ -46,6 +47,8 @@
     <string name="sheet_edit_reminder">Edit Reminder</string>
     <string name="label_title">What needs to stay in sight?</string>
     <string name="hint_title">e.g. Take evening medication, Submit report</string>
+    <string name="hint_quick_add_task">Add a new pending task…</string>
+    <string name="cd_submit_quick_task">Add pending task</string>
     <string name="label_notes">Details or notes (optional)</string>
     <string name="hint_notes">Shown when expanding the live notification</string>
     <string name="label_pin_live_now">Lock to notification bar now</string>
@@ -58,6 +61,7 @@
     <string name="action_save">Save Reminder</string>
     <string name="action_create_and_pin">Pin Live</string>
     <string name="action_create_task">Save Task</string>
+    <string name="action_complete">Complete</string>
     <string name="action_delete">Delete</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_clear_completed">Clear Done</string>
@@ -79,6 +83,32 @@
     <string name="setup_toggle_vibrate">Haptic Pulse on Trigger</string>
     <string name="setup_toggle_vibrate_desc">Vibrate briefly when a scheduled reminder enters Live Action.</string>
     <string name="setup_test_button">Test Live Alert Pill Now</string>
+
+    <!-- Monthly Budget Dashboard Card -->
+    <string name="monthly_budget_title">Monthly Budget</string>
+    <string name="monthly_budget_on_track">ON TRACK</string>
+    <string name="monthly_budget_high_pace">HIGH PACE</string>
+    <string name="monthly_budget_over_limit">OVER LIMIT</string>
+    <string name="monthly_budget_edit_title">Edit Monthly Budget</string>
+    <string name="monthly_budget_auto_label">Auto (Daily × Days)</string>
+    <string name="monthly_budget_empty_chart_tip">Log your first spend to visualize weekly bars &amp; monthly pace</string>
+    <string name="monthly_budget_view_details">Details</string>
+    <string name="cd_edit_monthly_budget">Edit monthly budget</string>
+    <string name="cd_open_money_dashboard">Open daily money tracker</string>
+
+    <!-- Home Screen Live Capsule Widget -->
+    <string name="widget_live_capsule_desc">Interactive Live Capsule showing active reminders, quick actions, and daily budget status on your Home Screen.</string>
+    <string name="widget_cd_status_badge">Active Live Capsule status</string>
+    <string name="widget_preview_task_title">Submit project report</string>
+    <string name="widget_preview_task_subtitle">Work • 42% elapsed • 1/3</string>
+    <string name="widget_preview_stat">18m</string>
+    <string name="widget_cd_quick_pin">Quick pin new reminder</string>
+    <string name="widget_action_done">✓ Done</string>
+    <string name="widget_action_next">Next →</string>
+    <string name="widget_preview_up_next">Next: Evening walk • 6:30 PM</string>
+    <string name="widget_cd_complete_next">Mark next queued task completed</string>
+    <string name="widget_preview_budget_title">₹650 left today</string>
+    <string name="widget_preview_budget_stat">35% used</string>
 
     <!-- Accessibility Content Descriptions -->
     <string name="cd_add_reminder">Create new reminder</string>
