@@ -45,11 +45,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalGroceryStore
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
@@ -141,8 +143,10 @@ fun DailyMoneyScreen(
     peopleDuesSummary: PeopleDuesSummary,
     pinDailyBudgetLive: Boolean,
     autoTrackTransactionMessages: Boolean,
-    onAddExpense: (amount: Double, title: String, category: ExpenseCategory) -> Unit,
+    onAddExpense: (amount: Double, title: String, category: ExpenseCategory, paidTo: String) -> Unit,
+    onEditExpense: (ExpenseEntryEntity) -> Unit,
     onDeleteExpense: (Long) -> Unit,
+    onOpenSpendLedger: (focusDayKey: String?) -> Unit,
     onClearToday: () -> Unit,
     onUpdateBudget: (amount: Double, currencySymbol: String) -> Unit,
     onUpdateMonthlyBudget: (amount: Double) -> Unit,
@@ -166,6 +170,7 @@ fun DailyMoneyScreen(
     var logFilter by rememberSaveable { mutableStateOf("MONTH") }
     var amountInput by rememberSaveable { mutableStateOf("") }
     var titleInput by rememberSaveable { mutableStateOf("") }
+    var paidToInput by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(ExpenseCategory.FOOD) }
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showPasteTxnDialog by remember { mutableStateOf(false) }
@@ -184,14 +189,14 @@ fun DailyMoneyScreen(
         label = "overspend_alpha"
     )
 
-    val triggerSpend: (Double, String, ExpenseCategory) -> Unit = { amt, label, category ->
+    val triggerSpend: (Double, String, ExpenseCategory, String) -> Unit = { amt, label, category, paidTo ->
         if (amt > 0.0) {
             val projectedSpent = summary.spentToday + amt
             val willOverspend = summary.dailyBudget > 0.0 && projectedSpent > summary.dailyBudget
             if (style.hapticsEnabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
-            onAddExpense(amt, label, category)
+            onAddExpense(amt, label, category, paidTo)
             if (willOverspend) {
                 roastDialogSummary = summary.copy(spentToday = projectedSpent)
                 showOverspendRoastDialog = true
@@ -202,9 +207,10 @@ fun DailyMoneyScreen(
     val submitManualExpense: () -> Unit = {
         val parsed = amountInput.trim().toDoubleOrNull()
         if (parsed != null && parsed > 0.0) {
-            triggerSpend(parsed, titleInput.trim(), selectedCategory)
+            triggerSpend(parsed, titleInput.trim(), selectedCategory, paidToInput.trim())
             amountInput = ""
             titleInput = ""
+            paidToInput = ""
         }
     }
 
@@ -563,7 +569,7 @@ fun DailyMoneyScreen(
                         height = 8.dp
                     )
 
-                    // Pin Daily Money Live Toggle Row
+                    // Pin Monthly & Daily Money Live Toggle Row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -582,12 +588,12 @@ fun DailyMoneyScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Pin Daily Spend in Live Capsule & Bar",
+                                text = "Pin Monthly & Daily Spend in Live Capsule",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Shows spent & remaining on your phone screen in the background.",
+                                text = "Shows monthly spent, remaining & today's spend in your Live Capsule & status bar.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -930,6 +936,31 @@ fun DailyMoneyScreen(
                         }
                     }
 
+                    OutlinedTextField(
+                        value = paidToInput,
+                        onValueChange = { paidToInput = it },
+                        placeholder = { Text("Paid to whom? (Person, Shop, UPI…)") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = style.accentBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitManualExpense() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = style.accentBright,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.14f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("expense_paid_to_input")
+                    )
+
                     // One-Tap Quick Spend Presets
                     Row(
                         modifier = Modifier
@@ -950,7 +981,8 @@ fun DailyMoneyScreen(
                                     triggerSpend(
                                         preset,
                                         titleInput.trim().ifEmpty { selectedCategory.label },
-                                        selectedCategory
+                                        selectedCategory,
+                                        paidToInput.trim()
                                     )
                                 },
                                 label = {
@@ -1191,6 +1223,7 @@ fun DailyMoneyScreen(
                     entry = entry,
                     todayKey = summary.dayKey,
                     currencySymbol = summary.currencySymbol,
+                    onEdit = { onEditExpense(entry) },
                     onDelete = { onDeleteExpense(entry.id) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(220),
@@ -1204,7 +1237,7 @@ fun DailyMoneyScreen(
             }
         }
 
-        // 6. RECENT 7-DAY HISTORY
+        // 6. RECENT 7-DAY HISTORY (Tap any day to open the Day & Month Side Bar)
         if (summary.recentHistory.isNotEmpty()) {
             item(key = "recent_history") {
                 GlossyGlassCard(
@@ -1217,12 +1250,24 @@ fun DailyMoneyScreen(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "RECENT DAILY SUMMARY",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "RECENT DAILY SUMMARY",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = { onOpenSpendLedger(null) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Open Ledger →", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                         summary.recentHistory.forEach { day ->
                             val dayOver = summary.dailyBudget > 0.0 && day.totalSpent > summary.dailyBudget
                             val frac = if (summary.dailyBudget > 0.0) {
@@ -1230,7 +1275,14 @@ fun DailyMoneyScreen(
                             } else {
                                 0f
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenSpendLedger(day.dayKey) }
+                                    .padding(vertical = 4.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1371,6 +1423,7 @@ private fun ExpenseItemCard(
     entry: ExpenseEntryEntity,
     todayKey: String,
     currencySymbol: String,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1380,7 +1433,7 @@ private fun ExpenseItemCard(
         if (entry.dayKey == todayKey) {
             SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
         } else {
-            SimpleDateFormat("MMM d • h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
+            SimpleDateFormat("dd MMM yyyy • h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
         }
     }
 
@@ -1464,14 +1517,15 @@ private fun ExpenseItemCard(
                 .fillMaxWidth()
                 .testTag("expense_row_${entry.id}"),
             accentGlow = style.accentPrimary.copy(alpha = 0.28f),
-            elevation = 4.dp
+            elevation = 4.dp,
+            onClick = onEdit
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -1496,6 +1550,9 @@ private fun ExpenseItemCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     val metaLine = buildString {
+                        if (entry.paidTo.isNotBlank() && !entry.paidTo.equals(entry.title, ignoreCase = true)) {
+                            append("To: ${entry.paidTo} • ")
+                        }
                         append("${entry.category.label} • $timeText")
                         if (entry.note.isNotBlank()) {
                             append(" • ${entry.note}")
@@ -1517,16 +1574,29 @@ private fun ExpenseItemCard(
                     color = SignalCrimsonBright
                 )
                 IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("edit_expense_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit expense",
+                        tint = style.accentBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
                     onClick = onDelete,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .testTag("delete_expense_${entry.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Delete expense",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

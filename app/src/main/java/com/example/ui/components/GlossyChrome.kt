@@ -842,7 +842,7 @@ fun FloatingGlossNavBar(
 
                             Row(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(if (selected) 1.55f else 0.88f)
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(24.dp))
                                     .background(pillColor)
@@ -863,7 +863,7 @@ fun FloatingGlossNavBar(
                                         }
                                         onSelect(index)
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .padding(horizontal = 6.dp, vertical = 10.dp)
                                     .testTag(item.testTag),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
@@ -888,7 +888,7 @@ fun FloatingGlossNavBar(
                                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                                         contentDescription = item.label,
                                         tint = contentColor,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
                                 if (selected) {
@@ -898,7 +898,7 @@ fun FloatingGlossNavBar(
                                         fontWeight = FontWeight.SemiBold,
                                         color = contentColor,
                                         maxLines = 1,
-                                        modifier = Modifier.padding(start = 6.dp)
+                                        modifier = Modifier.padding(start = 5.dp)
                                     )
                                 }
                             }

@@ -25,8 +25,13 @@ data class ExpenseEntryEntity(
     val category: ExpenseCategory = ExpenseCategory.FOOD,
     val note: String = "",
     val dayKey: String = todayDayKey(),
-    val createdAtMillis: Long = System.currentTimeMillis()
-)
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val paidTo: String = ""
+) {
+    /** Best display label for "To Whom" money was paid (falls back to title for legacy/UPI rows). */
+    val effectivePaidTo: String
+        get() = paidTo.trim().ifEmpty { title.trim() }
+}
 
 data class DaySpendHistory(
     val dayKey: String,

@@ -33,11 +33,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Tune
@@ -79,11 +81,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.budget.UpiStatementParseOutcome
 import com.example.capsule.CapsuleNavigationTarget
+import com.example.data.ExpenseEntryEntity
 import com.example.data.TaskWithSubTasks
 import com.example.data.formatMoney
 import com.example.ui.components.AmbientAuroraBackdrop
 import com.example.ui.components.BackdropPickerSheet
 import com.example.ui.components.DynamicCameraCapsule
+import com.example.ui.components.ExpenseEditorSheet
 import com.example.ui.components.FloatingGlossNavBar
 import com.example.ui.components.GlossNavItem
 import com.example.ui.components.TaskEditorSheet
@@ -93,6 +97,8 @@ import com.example.ui.screens.DailyMoneyScreen
 import com.example.ui.screens.DoneArchiveScreen
 import com.example.ui.screens.LiveSetupScreen
 import com.example.ui.screens.LiveTasksScreen
+import com.example.ui.screens.SpendLedgerScreen
+import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.LivePinTheme
 import com.example.ui.theme.LocalLivePinStyle
 import com.example.ui.theme.MintPulse
@@ -140,6 +146,10 @@ private fun LivePinAppContent(
     var showBackdropSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskWithSubTasks?>(null) }
     var pendingUpiOutcome by remember { mutableStateOf<UpiStatementParseOutcome?>(null) }
+    var ledgerFocusDayKey by remember { mutableStateOf<String?>(null) }
+    var showExpenseEditor by remember { mutableStateOf(false) }
+    var editingExpense by remember { mutableStateOf<ExpenseEntryEntity?>(null) }
+    var addingExpenseDate by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
 
     val readClipboardText: () -> String? = {
         runCatching {
@@ -272,6 +282,7 @@ private fun LivePinAppContent(
     }
 
     val hasOverdue = uiState.activeTasks.any { it.timeProgress(uiState.nowMillis)?.isOverdue == true } ||
+        uiState.monthlySpendSummary.isOverBudget ||
         uiState.dailySpendSummary.isOverBudget
     val navItems = listOf(
         GlossNavItem(
@@ -286,9 +297,16 @@ private fun LivePinAppContent(
             label = stringResource(R.string.nav_money),
             selectedIcon = Icons.Rounded.AccountBalanceWallet,
             unselectedIcon = Icons.Outlined.AccountBalanceWallet,
-            activeColor = if (uiState.dailySpendSummary.isOverBudget) SignalCrimsonBright else MintPulse,
-            badgeCount = if (uiState.dailySpendSummary.isOverBudget) 1 else 0,
+            activeColor = if (uiState.monthlySpendSummary.isOverBudget) SignalCrimsonBright else MintPulse,
+            badgeCount = if (uiState.monthlySpendSummary.isOverBudget) 1 else 0,
             testTag = "nav_money_tab"
+        ),
+        GlossNavItem(
+            label = stringResource(R.string.nav_ledger),
+            selectedIcon = Icons.Rounded.CalendarMonth,
+            unselectedIcon = Icons.Outlined.CalendarMonth,
+            activeColor = ElectricAmber,
+            testTag = "nav_ledger_tab"
         ),
         GlossNavItem(
             label = stringResource(R.string.nav_done),
@@ -348,6 +366,18 @@ private fun LivePinAppContent(
                             },
                             label = { Text(stringResource(R.string.nav_money)) },
                             modifier = Modifier.testTag("nav_money_tab")
+                        )
+                        NavigationRailItem(
+                            selected = currentTab == AppTab.LEDGER,
+                            onClick = { currentTab = AppTab.LEDGER },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentTab == AppTab.LEDGER) Icons.Rounded.CalendarMonth else Icons.Outlined.CalendarMonth,
+                                    contentDescription = stringResource(R.string.nav_ledger)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_ledger)) },
+                            modifier = Modifier.testTag("nav_ledger_tab")
                         )
                         NavigationRailItem(
                             selected = currentTab == AppTab.DONE,
@@ -472,6 +502,43 @@ private fun LivePinAppContent(
                                     )
                                 }
                             )
+                        } else if (currentTab == AppTab.LEDGER) {
+                            val fabInteraction = remember { MutableInteractionSource() }
+                            ExtendedFloatingActionButton(
+                                onClick = {
+                                    if (style.hapticsEnabled) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    editingExpense = null
+                                    addingExpenseDate = null
+                                    showExpenseEditor = true
+                                },
+                                interactionSource = fabInteraction,
+                                containerColor = style.accentPrimary,
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .springPressScale(interactionSource = fabInteraction)
+                                    .shadow(
+                                        elevation = 14.dp,
+                                        shape = RoundedCornerShape(20.dp),
+                                        ambientColor = style.accentPrimary,
+                                        spotColor = style.accentBright
+                                    )
+                                    .testTag("ledger_add_spend_fab"),
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = stringResource(R.string.ledger_add_spend_title)
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = "Add Spend",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            )
                         }
                     }
                 ) { innerPadding ->
@@ -584,6 +651,10 @@ private fun LivePinAppContent(
                                         onToggleSubTask = viewModel::toggleSubTask,
                                         onOpenMoneyTab = { currentTab = AppTab.MONEY },
                                         onOpenUpiImport = launchUpiStatementPicker,
+                                        onOpenSpendLedger = {
+                                            ledgerFocusDayKey = null
+                                            currentTab = AppTab.LEDGER
+                                        },
                                         onQuickLogExpense = { amt, label ->
                                             viewModel.addExpense(amt, label)
                                             scope.launch {
@@ -613,11 +684,22 @@ private fun LivePinAppContent(
                                         peopleDuesSummary = uiState.peopleDuesSummary,
                                         pinDailyBudgetLive = uiState.settings.pinDailyBudgetLive,
                                         autoTrackTransactionMessages = uiState.settings.autoTrackTransactionMessages,
-                                        onAddExpense = { amount, title, category ->
-                                            viewModel.addExpense(amount, title, category)
+                                        onAddExpense = { amount, title, category, paidTo ->
+                                            viewModel.addExpense(
+                                                amount = amount,
+                                                title = title,
+                                                category = category,
+                                                paidTo = paidTo
+                                            )
+                                        },
+                                        onEditExpense = { entry ->
+                                            editingExpense = entry
+                                            addingExpenseDate = null
+                                            showExpenseEditor = true
                                         },
                                         onDeleteExpense = { id ->
-                                            val snapshot = uiState.monthlySpendSummary.monthEntries.firstOrNull { it.id == id }
+                                            val snapshot = uiState.allExpenses.firstOrNull { it.id == id }
+                                                ?: uiState.monthlySpendSummary.monthEntries.firstOrNull { it.id == id }
                                                 ?: uiState.dailySpendSummary.todayEntries.firstOrNull { it.id == id }
                                             viewModel.deleteExpense(id)
                                             scope.launch {
@@ -631,6 +713,10 @@ private fun LivePinAppContent(
                                                     viewModel.restoreExpense(snapshot)
                                                 }
                                             }
+                                        },
+                                        onOpenSpendLedger = { dayKey ->
+                                            ledgerFocusDayKey = dayKey
+                                            currentTab = AppTab.LEDGER
                                         },
                                         onClearToday = {
                                             viewModel.clearTodayExpenses()
@@ -758,6 +844,38 @@ private fun LivePinAppContent(
                                             viewModel.clearSettledPersonDues()
                                             scope.launch {
                                                 snackbarHostState.showSnackbar("Cleared settled entries")
+                                            }
+                                        }
+                                    )
+
+                                    AppTab.LEDGER -> SpendLedgerScreen(
+                                        allExpenses = uiState.allExpenses,
+                                        currencySymbol = uiState.dailySpendSummary.currencySymbol,
+                                        focusDayKey = ledgerFocusDayKey,
+                                        onClearFocusDayKey = { ledgerFocusDayKey = null },
+                                        onEditExpense = { entry ->
+                                            editingExpense = entry
+                                            addingExpenseDate = null
+                                            showExpenseEditor = true
+                                        },
+                                        onAddSpendForDate = { year, month, day ->
+                                            editingExpense = null
+                                            addingExpenseDate = Triple(year, month, day)
+                                            showExpenseEditor = true
+                                        },
+                                        onDeleteExpense = { id ->
+                                            val snapshot = uiState.allExpenses.firstOrNull { it.id == id }
+                                            viewModel.deleteExpense(id)
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "Expense deleted",
+                                                    actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                                                    viewModel.restoreExpense(snapshot)
+                                                }
                                             }
                                         }
                                     )
@@ -908,6 +1026,70 @@ private fun LivePinAppContent(
                         else -> "No spends imported"
                     }
                     scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            }
+        )
+    }
+
+    if (showExpenseEditor) {
+        ExpenseEditorSheet(
+            editingExpense = editingExpense,
+            initialYear = addingExpenseDate?.first,
+            initialMonth = addingExpenseDate?.second,
+            initialDay = addingExpenseDate?.third,
+            currencySymbol = uiState.dailySpendSummary.currencySymbol,
+            onDismiss = {
+                showExpenseEditor = false
+                editingExpense = null
+                addingExpenseDate = null
+            },
+            onSave = { existing, amount, title, paidTo, category, note, year, month, day ->
+                if (existing != null) {
+                    viewModel.updateExpense(
+                        existing = existing,
+                        amount = amount,
+                        title = title,
+                        paidTo = paidTo,
+                        category = category,
+                        note = note,
+                        year = year,
+                        month = month,
+                        dayOfMonth = day
+                    )
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Spend updated")
+                    }
+                } else {
+                    viewModel.addExpense(
+                        amount = amount,
+                        title = title,
+                        category = category,
+                        note = note,
+                        paidTo = paidTo,
+                        year = year,
+                        month = month,
+                        dayOfMonth = day
+                    )
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            "Logged ${formatMoney(amount, uiState.dailySpendSummary.currencySymbol)}"
+                        )
+                    }
+                }
+            },
+            onDelete = { id ->
+                val snapshot = uiState.allExpenses.firstOrNull { it.id == id }
+                viewModel.deleteExpense(id)
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Expense deleted",
+                        actionLabel = if (snapshot != null) context.getString(R.string.action_undo) else null,
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed && snapshot != null) {
+                        viewModel.restoreExpense(snapshot)
+                    }
                 }
             }
         )

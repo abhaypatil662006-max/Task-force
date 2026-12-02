@@ -4,6 +4,7 @@
     <!-- Navigation -->
     <string name="nav_live">Live</string>
     <string name="nav_money">Money</string>
+    <string name="nav_ledger">Ledger</string>
     <string name="nav_done">Done</string>
     <string name="nav_setup">Setup</string>
 
@@ -145,6 +146,12 @@
     <string name="upi_shield_sheet_title">Safe &amp; Offline UPI Tracking</string>
     <string name="upi_import_file_action">Import UPI History (CSV / PDF)</string>
     <string name="upi_safety_badge">100% Offline • Safe &amp; Legal</string>
+
+    <!-- Day & Month Spend Ledger Side Bar -->
+    <string name="ledger_sidebar_title">Day &amp; Month Ledger</string>
+    <string name="ledger_open_action">Day &amp; Month Side Bar</string>
+    <string name="ledger_edit_spend_title">Edit Spend Details</string>
+    <string name="ledger_add_spend_title">Add Spend Entry</string>
 
     <!-- Accessibility Content Descriptions -->
     <string name="cd_add_reminder">Create new reminder</string>

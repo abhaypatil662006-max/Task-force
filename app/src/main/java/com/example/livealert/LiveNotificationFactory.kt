@@ -23,11 +23,14 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.DailySpendSummary
 import com.example.data.LivePinSettings
+import com.example.data.MonthlySpendSummary
 import com.example.data.TaskPriority
 import com.example.data.TaskWithSubTasks
 import com.example.data.TimeProgressInfo
 import com.example.data.formatCompactMoney
 import com.example.data.formatMoney
+import com.example.data.strictMonthlyOverspendHeadline
+import com.example.data.strictMonthlyOverspendWarning
 import com.example.data.strictOverspendHeadline
 import com.example.data.strictOverspendWarning
 import java.text.SimpleDateFormat
@@ -55,6 +58,7 @@ object LiveNotificationFactory {
         completedTodayCount: Int,
         settings: LivePinSettings,
         budgetSummary: DailySpendSummary? = null,
+        monthlySummary: MonthlySpendSummary? = null,
         alertNow: Boolean = false
     ): Notification {
         val now = System.currentTimeMillis()
@@ -67,9 +71,11 @@ object LiveNotificationFactory {
         val hasFutureDue = dueAt != null && dueAt > now
         val pinnedCount = allPinnedTasks.size
         val activeBudget = budgetSummary?.takeIf { settings.pinDailyBudgetLive }
+        val activeMonthly = monthlySummary?.takeIf { settings.pinDailyBudgetLive }
 
         val rawTitle = focusTask.task.title.ifBlank { context.getString(R.string.app_name) }
         val title = when {
+            activeMonthly?.isOverBudget == true -> "⚠ ${strictMonthlyOverspendHeadline(activeMonthly)} • $rawTitle"
             activeBudget?.isOverBudget == true -> "⚠ ${strictOverspendHeadline(activeBudget)} • $rawTitle"
             isOverdue -> "⚠ OVERDUE • $rawTitle"
             else -> rawTitle
@@ -81,7 +87,16 @@ object LiveNotificationFactory {
             timeProgress = timeProgress,
             overdueCount = overdueCount
         )
-        val subtitle = if (activeBudget != null) {
+        val subtitle = if (activeMonthly != null) {
+            val moneyTag = if (activeMonthly.isOverBudget) {
+                "MONTH OVER BY ${formatCompactMoney(abs(activeMonthly.remainingThisMonth), activeMonthly.currencySymbol)}!"
+            } else {
+                val monthSpent = formatCompactMoney(activeMonthly.spentThisMonth, activeMonthly.currencySymbol)
+                val monthLeft = formatCompactMoney(activeMonthly.remainingThisMonth, activeMonthly.currencySymbol)
+                "Month $monthSpent spent ($monthLeft left)"
+            }
+            "$moneyTag • $baseSubtitle"
+        } else if (activeBudget != null) {
             val moneyTag = if (activeBudget.isOverBudget) {
                 "OVER BY ${formatCompactMoney(abs(activeBudget.remainingToday), activeBudget.currencySymbol)}!"
             } else {
@@ -180,7 +195,8 @@ object LiveNotificationFactory {
                 quickAddIntent = quickAddIntent,
                 snoozeIntent = snoozeIntent,
                 dismissGuardIntent = dismissGuardIntent,
-                budgetSummary = activeBudget
+                budgetSummary = activeBudget,
+                monthlySummary = activeMonthly
             )
         }
 
@@ -199,6 +215,7 @@ object LiveNotificationFactory {
     fun buildDailyBudgetLiveNotification(
         context: Context,
         budgetSummary: DailySpendSummary,
+        monthlySummary: MonthlySpendSummary? = null,
         settings: LivePinSettings,
         alertNow: Boolean = false
     ): Notification {
@@ -213,31 +230,40 @@ object LiveNotificationFactory {
         val quick50Intent = createQuickSpendPendingIntent(context, 50.0, 1196)
         val quick100Intent = createQuickSpendPendingIntent(context, 100.0, 1197)
 
-        val isOver = budgetSummary.isOverBudget
-        val pct = budgetSummary.spentPercent.coerceIn(0, 100)
-        val spentStr = formatMoney(budgetSummary.spentToday, budgetSummary.currencySymbol)
-        val limitStr = formatMoney(budgetSummary.dailyBudget, budgetSummary.currencySymbol)
-        val leftStr = formatMoney(budgetSummary.remainingToday.coerceAtLeast(0.0), budgetSummary.currencySymbol)
+        val currency = budgetSummary.currencySymbol
+        val useMonthly = monthlySummary != null
+        val isOver = if (useMonthly) monthlySummary!!.isOverBudget else budgetSummary.isOverBudget
+        val pct = (if (useMonthly) monthlySummary!!.spentPercent else budgetSummary.spentPercent).coerceIn(0, 100)
+        val spentStr = formatMoney(if (useMonthly) monthlySummary!!.spentThisMonth else budgetSummary.spentToday, currency)
+        val limitStr = formatMoney(if (useMonthly) monthlySummary!!.effectiveMonthlyBudget else budgetSummary.dailyBudget, currency)
+        val leftStr = formatMoney(
+            (if (useMonthly) monthlySummary!!.remainingThisMonth else budgetSummary.remainingToday).coerceAtLeast(0.0),
+            currency
+        )
+        val todayStr = formatCompactMoney(budgetSummary.spentToday, currency)
 
-        val title = if (isOver) {
-            "⚠ ${strictOverspendHeadline(budgetSummary)}"
-        } else {
-            "$leftStr remaining today • Daily Budget"
+        val title = when {
+            isOver && useMonthly -> "⚠ ${strictMonthlyOverspendHeadline(monthlySummary!!)}"
+            isOver -> "⚠ ${strictOverspendHeadline(budgetSummary)}"
+            useMonthly -> "$spentStr spent • $leftStr left (${monthlySummary!!.monthLabel})"
+            else -> "$leftStr remaining today • Daily Budget"
         }
-        val subtitle = if (isOver) {
-            strictOverspendWarning(budgetSummary)
-        } else {
-            "Spent $spentStr of $limitStr ($pct% used) • ${budgetSummary.todayEntries.size} logged today"
+        val subtitle = when {
+            isOver && useMonthly -> strictMonthlyOverspendWarning(monthlySummary!!)
+            isOver -> strictOverspendWarning(budgetSummary)
+            useMonthly -> "Month $spentStr / $limitStr ($pct%) • Today $todayStr"
+            else -> "Spent $spentStr of $limitStr ($pct% used) • ${budgetSummary.todayEntries.size} logged today"
         }
-        val subText = if (isOver) {
-            "⚠ OVERSPENT • STOP SPENDING"
-        } else {
-            "DAILY MONEY • $pct% USED"
+        val subText = when {
+            isOver -> "⚠ OVER LIMIT • PAUSE SPENDING"
+            useMonthly -> "MONTHLY SPENT • $pct% USED"
+            else -> "DAILY MONEY • $pct% USED"
         }
         val chipText = if (isOver) {
             "OVER"
         } else {
-            formatCompactMoney(budgetSummary.remainingToday, budgetSummary.currencySymbol).take(7)
+            val chipVal = if (useMonthly) monthlySummary!!.spentThisMonth else budgetSummary.remainingToday
+            formatCompactMoney(chipVal, currency).take(7)
         }
         val accent = when {
             isOver -> SIGNAL_CRIMSON
@@ -344,14 +370,27 @@ object LiveNotificationFactory {
                         .bigText(subtitle)
                 )
             } else {
+                val entriesToShow = if (useMonthly) monthlySummary!!.monthEntries else budgetSummary.todayEntries
                 val inbox = NotificationCompat.InboxStyle()
-                    .setBigContentTitle("Today: $spentStr spent • $leftStr left")
-                    .setSummaryText("Daily limit: $limitStr ($pct% used)")
-                budgetSummary.todayEntries.take(4).forEach { entry ->
-                    inbox.addLine("• ${entry.title} (${entry.category.label}): ${formatMoney(entry.amount, budgetSummary.currencySymbol)}")
+                    .setBigContentTitle(
+                        if (useMonthly) {
+                            "${monthlySummary!!.monthLabel}: $spentStr spent • $leftStr left"
+                        } else {
+                            "Today: $spentStr spent • $leftStr left"
+                        }
+                    )
+                    .setSummaryText(
+                        if (useMonthly) {
+                            "Limit: $limitStr ($pct%) • Today: $todayStr"
+                        } else {
+                            "Daily limit: $limitStr ($pct% used)"
+                        }
+                    )
+                entriesToShow.take(4).forEach { entry ->
+                    inbox.addLine("• ${entry.effectivePaidTo} (${entry.category.label}): ${formatMoney(entry.amount, currency)}")
                 }
-                if (budgetSummary.todayEntries.isEmpty()) {
-                    inbox.addLine("No expenses logged yet today — full $limitStr remaining!")
+                if (entriesToShow.isEmpty()) {
+                    inbox.addLine("No expenses logged yet — full $limitStr remaining!")
                 }
                 builder.setStyle(inbox)
             }
@@ -791,9 +830,10 @@ object LiveNotificationFactory {
         quickAddIntent: PendingIntent,
         snoozeIntent: PendingIntent,
         dismissGuardIntent: PendingIntent,
-        budgetSummary: DailySpendSummary? = null
+        budgetSummary: DailySpendSummary? = null,
+        monthlySummary: MonthlySpendSummary? = null
     ): Notification {
-        val accent = if (budgetSummary?.isOverBudget == true || overdueCount > 0) {
+        val accent = if (monthlySummary?.isOverBudget == true || budgetSummary?.isOverBudget == true || overdueCount > 0) {
             SIGNAL_CRIMSON
         } else {
             settings.accentPreset.primaryHex.toInt()
@@ -911,7 +951,15 @@ object LiveNotificationFactory {
         if (pinnedCount > 5) {
             inboxStyle.addLine("+${pinnedCount - 5} more pending tasks")
         }
-        if (budgetSummary != null) {
+        if (monthlySummary != null) {
+            val moneyLine = if (monthlySummary.isOverBudget) {
+                "⚠ ${strictMonthlyOverspendHeadline(monthlySummary)}"
+            } else {
+                val todayPart = budgetSummary?.let { " • Today ${formatCompactMoney(it.spentToday, monthlySummary.currencySymbol)}" } ?: ""
+                "Month Spent: ${formatMoney(monthlySummary.spentThisMonth, monthlySummary.currencySymbol)} • ${formatMoney(monthlySummary.remainingThisMonth, monthlySummary.currencySymbol)} left$todayPart"
+            }
+            inboxStyle.addLine(moneyLine)
+        } else if (budgetSummary != null) {
             val moneyLine = if (budgetSummary.isOverBudget) {
                 "⚠ ${strictOverspendHeadline(budgetSummary)}"
             } else {

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
@@ -155,6 +156,7 @@ fun LiveTasksScreen(
     onToggleSubTask: (Long, Boolean) -> Unit,
     onOpenMoneyTab: () -> Unit,
     onOpenUpiImport: () -> Unit,
+    onOpenSpendLedger: () -> Unit,
     onQuickLogExpense: (Double, String) -> Unit,
     onUpdateMonthlyBudget: (Double) -> Unit,
     onOpenBackdropPicker: () -> Unit,
@@ -773,6 +775,21 @@ fun LiveTasksScreen(
                             selectedLabelColor = style.accentBright
                         ),
                         modifier = Modifier.testTag("home_toggle_minimize_cards_chip")
+                    )
+
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenSpendLedger,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = style.accentBright,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = { Text("Day & Month") },
+                        modifier = Modifier.testTag("home_open_spend_ledger_chip")
                     )
 
                     FilterChip(

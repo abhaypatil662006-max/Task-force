@@ -24,13 +24,17 @@ import com.example.data.DailySpendSummary
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseEntryEntity
 import com.example.data.LivePinDatabase
+import com.example.data.MonthlySpendSummary
 import com.example.data.ReminderTaskEntity
 import com.example.data.SettingsDataStore
 import com.example.data.TaskCategory
 import com.example.data.TaskPriority
 import com.example.data.TaskWithSubTasks
+import com.example.data.currentMonthKey
+import com.example.data.formatMonthLabel
 import com.example.data.todayDayKey
 import com.example.widget.LiveCapsuleWidgetProvider
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -335,7 +339,13 @@ class LivePinService : Service() {
         val completedCount = runCatching { dao.observeCompletedCount().first() }.getOrDefault(0)
 
         val todayKey = todayDayKey(nowMillis)
-        val todayExpenses = expenseDao.getExpensesForDayOnce(todayKey)
+        val monthKey = currentMonthKey(nowMillis)
+        val monthExpenses = expenseDao.getExpensesForMonthOnce(monthKey)
+        val todayExpenses = monthExpenses.filter { it.dayKey == todayKey }
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
+        val currentDay = cal.get(Calendar.DAY_OF_MONTH).coerceIn(1, daysInMonth)
+
         val budgetSummary = DailySpendSummary(
             dayKey = todayKey,
             dailyBudget = settings.dailyBudgetAmount,
@@ -343,8 +353,19 @@ class LivePinService : Service() {
             spentToday = todayExpenses.sumOf { it.amount },
             todayEntries = todayExpenses
         )
+        val monthlySummary = MonthlySpendSummary(
+            monthKey = monthKey,
+            monthLabel = formatMonthLabel(nowMillis),
+            daysInMonth = daysInMonth,
+            currentDayOfMonth = currentDay,
+            dailyBudget = settings.dailyBudgetAmount,
+            customMonthlyBudget = settings.monthlyBudgetAmount,
+            currencySymbol = settings.currencySymbol,
+            spentThisMonth = monthExpenses.sumOf { it.amount },
+            monthEntries = monthExpenses
+        )
 
-        if (expenseJustLogged && budgetSummary.isOverBudget) {
+        if (expenseJustLogged && (monthlySummary.isOverBudget || budgetSummary.isOverBudget)) {
             alertPulse = true
         }
 
@@ -383,6 +404,7 @@ class LivePinService : Service() {
                     val budgetNotif = LiveNotificationFactory.buildDailyBudgetLiveNotification(
                         context = applicationContext,
                         budgetSummary = budgetSummary,
+                        monthlySummary = monthlySummary,
                         settings = settings,
                         alertNow = alertPulse
                     )
@@ -422,6 +444,7 @@ class LivePinService : Service() {
             completedTodayCount = completedCount,
             settings = settings,
             budgetSummary = budgetSummary,
+            monthlySummary = monthlySummary,
             alertNow = alertPulse
         )
 

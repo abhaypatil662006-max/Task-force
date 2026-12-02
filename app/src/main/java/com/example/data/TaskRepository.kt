@@ -31,6 +31,7 @@ class TaskRepository(
     val completedTasks: Flow<List<TaskWithSubTasks>> = taskDao.observeCompletedTasks()
     val completedCount: Flow<Int> = taskDao.observeCompletedCount()
     val recentExpenses: Flow<List<ExpenseEntryEntity>> = expenseDao.observeRecentExpenses()
+    val allExpenses: Flow<List<ExpenseEntryEntity>> = expenseDao.observeAllExpenses()
     val personDues: Flow<List<PersonDueEntity>> = personDueDao.observeAllPersonDues()
     val settings: Flow<LivePinSettings> = settingsStore.settingsFlow
 
@@ -287,22 +288,86 @@ class TaskRepository(
         amount: Double,
         title: String,
         category: ExpenseCategory = ExpenseCategory.FOOD,
-        note: String = ""
+        note: String = "",
+        paidTo: String = "",
+        year: Int? = null,
+        month: Int? = null,
+        dayOfMonth: Int? = null
     ) {
         if (amount <= 0.0) return
-        val cleanTitle = title.trim().ifEmpty { category.label }
+        val cleanPaidTo = paidTo.trim()
+        val cleanTitle = title.trim().ifEmpty { cleanPaidTo.ifEmpty { category.label } }
         val now = System.currentTimeMillis()
+        val timestampMillis = if (year != null && month != null && dayOfMonth != null) {
+            buildDateMillisPreservingTime(year, month, dayOfMonth, now)
+        } else {
+            now
+        }
         expenseDao.insertExpense(
             ExpenseEntryEntity(
                 title = cleanTitle,
                 amount = amount,
                 category = category,
                 note = note.trim(),
-                dayKey = todayDayKey(now),
-                createdAtMillis = now
+                dayKey = todayDayKey(timestampMillis),
+                createdAtMillis = timestampMillis,
+                paidTo = cleanPaidTo
             )
         )
         syncLiveNotificationBar()
+    }
+
+    suspend fun updateExpense(
+        existing: ExpenseEntryEntity,
+        amount: Double,
+        title: String,
+        paidTo: String,
+        category: ExpenseCategory,
+        note: String,
+        year: Int,
+        month: Int,
+        dayOfMonth: Int
+    ) {
+        if (amount <= 0.0) return
+        val cleanPaidTo = paidTo.trim()
+        val cleanTitle = title.trim().ifEmpty { cleanPaidTo.ifEmpty { category.label } }
+        val updatedMillis = buildDateMillisPreservingTime(
+            year = year,
+            month = month,
+            dayOfMonth = dayOfMonth,
+            referenceTimeMillis = existing.createdAtMillis
+        )
+        val updated = existing.copy(
+            title = cleanTitle,
+            amount = amount,
+            category = category,
+            note = note.trim(),
+            dayKey = todayDayKey(updatedMillis),
+            createdAtMillis = updatedMillis,
+            paidTo = cleanPaidTo
+        )
+        expenseDao.updateExpense(updated)
+        syncLiveNotificationBar()
+    }
+
+    private fun buildDateMillisPreservingTime(
+        year: Int,
+        month: Int,
+        dayOfMonth: Int,
+        referenceTimeMillis: Long
+    ): Long {
+        val refCal = java.util.Calendar.getInstance().apply { timeInMillis = referenceTimeMillis }
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.YEAR, year.coerceIn(2000, 2100))
+            set(java.util.Calendar.MONTH, (month - 1).coerceIn(0, 11))
+            val maxDay = getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            set(java.util.Calendar.DAY_OF_MONTH, dayOfMonth.coerceIn(1, maxDay))
+            set(java.util.Calendar.HOUR_OF_DAY, refCal.get(java.util.Calendar.HOUR_OF_DAY))
+            set(java.util.Calendar.MINUTE, refCal.get(java.util.Calendar.MINUTE))
+            set(java.util.Calendar.SECOND, refCal.get(java.util.Calendar.SECOND))
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
     }
 
     suspend fun deleteExpense(expenseId: Long) {
@@ -349,7 +414,8 @@ class TaskRepository(
                     category = ExpenseCategory.OTHER,
                     note = "To take from $cleanName",
                     dayKey = todayDayKey(now),
-                    createdAtMillis = now
+                    createdAtMillis = now,
+                    paidTo = cleanName
                 )
             )
         }
@@ -400,7 +466,8 @@ class TaskRepository(
                     category = ExpenseCategory.OTHER,
                     note = "To take from ${current.personName}",
                     dayKey = todayDayKey(now),
-                    createdAtMillis = now
+                    createdAtMillis = now,
+                    paidTo = current.personName
                 )
             )
         }
@@ -441,6 +508,7 @@ class TaskRepository(
 
     suspend fun setMonthlyBudget(amount: Double) {
         settingsStore.setMonthlyBudgetAmount(amount)
+        syncLiveNotificationBar()
     }
 
     suspend fun setPinDailyBudgetLive(enabled: Boolean) {
@@ -512,7 +580,8 @@ class TaskRepository(
                 category = txn.category,
                 note = note,
                 dayKey = targetDayKey,
-                createdAtMillis = targetTimeMillis
+                createdAtMillis = targetTimeMillis,
+                paidTo = txn.merchant
             )
             expenseDao.insertExpense(entry)
             existingRecent.add(0, entry)

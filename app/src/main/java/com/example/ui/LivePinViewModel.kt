@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 enum class AppTab {
     LIVE,
     MONEY,
+    LEDGER,
     DONE,
     SETUP
 }
@@ -78,6 +79,7 @@ data class LivePinUiState(
     val capabilities: LiveCapabilitiesStatus? = null,
     val dailySpendSummary: DailySpendSummary = DailySpendSummary(),
     val monthlySpendSummary: MonthlySpendSummary = MonthlySpendSummary(),
+    val allExpenses: List<ExpenseEntryEntity> = emptyList(),
     val peopleDuesSummary: PeopleDuesSummary = PeopleDuesSummary(),
     val capsuleSnapshot: CapsuleSnapshot = CapsuleSnapshot()
 ) {
@@ -162,7 +164,7 @@ class LivePinViewModel(
         filterAndSortFlow,
         tickerFlow,
         capabilitiesFlow,
-        repository.recentExpenses,
+        repository.allExpenses,
         currentMonthExpensesFlow,
         capsuleRegistry.observeSnapshot(),
         repository.personDues
@@ -210,6 +212,7 @@ class LivePinViewModel(
             capabilities = values[5] as LiveCapabilitiesStatus?,
             dailySpendSummary = spendSummary,
             monthlySpendSummary = monthlySummary,
+            allExpenses = allExpenses,
             peopleDuesSummary = peopleSummary,
             capsuleSnapshot = capsuleSnapshot
         )
@@ -490,9 +493,51 @@ class LivePinViewModel(
     fun addExpense(
         amount: Double,
         title: String,
-        category: ExpenseCategory = ExpenseCategory.FOOD
+        category: ExpenseCategory = ExpenseCategory.FOOD,
+        note: String = "",
+        paidTo: String = "",
+        year: Int? = null,
+        month: Int? = null,
+        dayOfMonth: Int? = null
     ) {
-        viewModelScope.launch { repository.addExpense(amount, title, category) }
+        viewModelScope.launch {
+            repository.addExpense(
+                amount = amount,
+                title = title,
+                category = category,
+                note = note,
+                paidTo = paidTo,
+                year = year,
+                month = month,
+                dayOfMonth = dayOfMonth
+            )
+        }
+    }
+
+    fun updateExpense(
+        existing: ExpenseEntryEntity,
+        amount: Double,
+        title: String,
+        paidTo: String,
+        category: ExpenseCategory,
+        note: String,
+        year: Int,
+        month: Int,
+        dayOfMonth: Int
+    ) {
+        viewModelScope.launch {
+            repository.updateExpense(
+                existing = existing,
+                amount = amount,
+                title = title,
+                paidTo = paidTo,
+                category = category,
+                note = note,
+                year = year,
+                month = month,
+                dayOfMonth = dayOfMonth
+            )
+        }
     }
 
     fun deleteExpense(expenseId: Long) {
