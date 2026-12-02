@@ -291,6 +291,7 @@ object TransactionMessageParser {
     private fun detectPaymentMode(lower: String, packageName: String): String {
         val pkg = packageName.lowercase(Locale.US)
         return when {
+            pkg.contains("navi") || lower.contains("navi pay") || lower.contains("navi upi") || lower.contains("@naviaxis") -> "Navi Pay"
             pkg.contains("nbu.paisa") || lower.contains("gpay") || lower.contains("google pay") -> "GPay"
             pkg.contains("phonepe") || lower.contains("phonepe") -> "PhonePe"
             pkg.contains("paytm") || lower.contains("paytm") -> "Paytm"
@@ -311,6 +312,7 @@ object TransactionMessageParser {
     ): String {
         val pkg = packageName.lowercase(Locale.US)
         return when {
+            pkg.contains("navi") || lower.contains("navi pay") || lower.contains("navi upi") || lower.contains("@naviaxis") -> "Navi Pay"
             pkg.contains("nbu.paisa") -> "GPay"
             pkg.contains("phonepe") -> "PhonePe"
             pkg.contains("paytm") -> "Paytm"

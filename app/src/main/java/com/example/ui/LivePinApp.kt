@@ -88,8 +88,10 @@ import com.example.ui.components.AmbientAuroraBackdrop
 import com.example.ui.components.BackdropPickerSheet
 import com.example.ui.components.DynamicCameraCapsule
 import com.example.ui.components.ExpenseEditorSheet
+import android.net.Uri
 import com.example.ui.components.FloatingGlossNavBar
 import com.example.ui.components.GlossNavItem
+import com.example.ui.components.PdfPasswordUnlockDialog
 import com.example.ui.components.TaskEditorSheet
 import com.example.ui.components.UpiHistoryReviewSheet
 import com.example.ui.components.springPressScale
@@ -146,6 +148,9 @@ private fun LivePinAppContent(
     var showBackdropSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskWithSubTasks?>(null) }
     var pendingUpiOutcome by remember { mutableStateOf<UpiStatementParseOutcome?>(null) }
+    var passwordPromptUri by remember { mutableStateOf<Uri?>(null) }
+    var passwordPromptFileName by remember { mutableStateOf("") }
+    var passwordPromptError by remember { mutableStateOf<String?>(null) }
     var ledgerFocusDayKey by remember { mutableStateOf<String?>(null) }
     var showExpenseEditor by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<ExpenseEntryEntity?>(null) }
@@ -158,14 +163,48 @@ private fun LivePinAppContent(
         }.getOrNull()
     }
 
-    val upiStatementPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.parseUpiStatementUri(uri) { outcome ->
-                if (outcome.transactions.isNotEmpty()) {
-                    pendingUpiOutcome = outcome
-                } else {
+    val handleStatementAutoImport: (Uri, String) -> Unit = { uri, password ->
+        viewModel.autoImportUpiStatementUri(uri, password) { outcome, imported ->
+            when {
+                outcome.isPasswordProtectedPdf -> {
+                    passwordPromptUri = uri
+                    passwordPromptFileName = outcome.sourceName
+                    passwordPromptError = if (password.isNotBlank()) outcome.errorMessage else null
+                }
+                imported != null -> {
+                    passwordPromptUri = null
+                    passwordPromptError = null
+                    val currency = uiState.dailySpendSummary.currencySymbol
+                    val sourceTag = outcome.transactions.firstOrNull()?.sourceLabel ?: "UPI"
+                    val msg = when {
+                        imported.logged.isNotEmpty() && imported.skippedDuplicates > 0 -> {
+                            val total = imported.logged.sumOf { it.amount }
+                            "Auto-logged ${imported.logged.size} $sourceTag spends (${formatMoney(total, currency)}), ${imported.skippedDuplicates} already logged"
+                        }
+                        imported.logged.isNotEmpty() -> {
+                            val total = imported.logged.sumOf { it.amount }
+                            "Auto-logged ${imported.logged.size} $sourceTag spends (${formatMoney(total, currency)})"
+                        }
+                        imported.skippedDuplicates > 0 -> {
+                            "All ${imported.skippedDuplicates} spends from ${outcome.sourceName} were already logged"
+                        }
+                        else -> "No new outgoing spends found in ${outcome.sourceName}"
+                    }
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val action = snackbarHostState.showSnackbar(
+                            message = msg,
+                            actionLabel = if (imported.logged.isNotEmpty()) "Ledger" else null,
+                            duration = SnackbarDuration.Long
+                        )
+                        if (action == SnackbarResult.ActionPerformed) {
+                            currentTab = AppTab.LEDGER
+                        }
+                    }
+                }
+                else -> {
+                    passwordPromptUri = null
+                    passwordPromptError = null
                     scope.launch {
                         snackbarHostState.showSnackbar(
                             message = outcome.errorMessage
@@ -178,14 +217,24 @@ private fun LivePinAppContent(
         }
     }
 
+    val upiStatementPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            handleStatementAutoImport(uri, "")
+        }
+    }
+
     val launchUpiStatementPicker: () -> Unit = {
         upiStatementPickerLauncher.launch(
             arrayOf(
+                "application/pdf",
+                "application/x-pdf",
                 "text/csv",
                 "text/comma-separated-values",
                 "text/plain",
-                "application/pdf",
-                "application/vnd.ms-excel"
+                "application/vnd.ms-excel",
+                "application/octet-stream"
             )
         )
     }
@@ -999,6 +1048,20 @@ private fun LivePinAppContent(
             onChangeCardTranslucency = viewModel::setCardTranslucency,
             onPickCustomPhoto = launchBackdropPhotoPicker,
             onDismiss = { showBackdropSheet = false }
+        )
+    }
+
+    passwordPromptUri?.let { lockedUri ->
+        PdfPasswordUnlockDialog(
+            fileName = passwordPromptFileName.ifBlank { "UPI Statement.pdf" },
+            errorMessage = passwordPromptError,
+            onDismiss = {
+                passwordPromptUri = null
+                passwordPromptError = null
+            },
+            onUnlockAndImport = { enteredPassword ->
+                handleStatementAutoImport(lockedUri, enteredPassword)
+            }
         )
     }
 

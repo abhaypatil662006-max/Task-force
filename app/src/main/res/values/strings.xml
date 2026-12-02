@@ -144,7 +144,7 @@
     <!-- Safe Offline UPI History Importer -->
     <string name="upi_review_title">Review UPI Spends</string>
     <string name="upi_shield_sheet_title">Safe &amp; Offline UPI Tracking</string>
-    <string name="upi_import_file_action">Import UPI History (CSV / PDF)</string>
+    <string name="upi_import_file_action">Upload UPI Statement (PDF / CSV)</string>
     <string name="upi_safety_badge">100% Offline • Safe &amp; Legal</string>
 
     <!-- Day & Month Spend Ledger Side Bar -->

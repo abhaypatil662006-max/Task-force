@@ -30,22 +30,32 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -486,16 +496,20 @@ fun UpiSafetyGuideSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 UpiAppExportTip(
+                    appName = "Navi Pay (Navi UPI)",
+                    steps = "Open Navi → UPI → Transaction History → Download Statement PDF → Upload here to auto-log all spends offline."
+                )
+                UpiAppExportTip(
                     appName = "PhonePe",
-                    steps = "Open PhonePe → History → Download Statement (PDF or CSV) → Tap 'Import UPI History' below or Share directly to LivePin."
+                    steps = "Open PhonePe → History → Download Statement (PDF or CSV) → Upload here or Share directly to LivePin."
                 )
                 UpiAppExportTip(
                     appName = "Paytm",
-                    steps = "Open Paytm → Balance & History → Download Statement (CSV / PDF) → Select the downloaded file in LivePin."
+                    steps = "Open Paytm → Balance & History → Download Statement (PDF / CSV) → Select the downloaded file in LivePin."
                 )
                 UpiAppExportTip(
-                    appName = "Google Pay (GPay)",
-                    steps = "Tap any payment → Share receipt to LivePin, OR copy transactions, OR import your Bank Statement CSV/PDF (HDFC, SBI, ICICI, Axis, Kotak)."
+                    appName = "Google Pay (GPay) & Banks",
+                    steps = "Share any receipt to LivePin, OR import your Bank Statement PDF/CSV (HDFC, SBI, ICICI, Axis, Kotak)."
                 )
                 UpiAppExportTip(
                     appName = "Instant Bank SMS / UPI Alerts",
@@ -608,3 +622,94 @@ private fun UpiAppExportTip(
         }
     }
 }
+
+/**
+ * Offline password prompt for password-protected Navi Pay / Bank UPI PDF statements.
+ * Password is used strictly in-memory to decrypt locally via PDFBox and is never saved.
+ */
+@Composable
+fun PdfPasswordUnlockDialog(
+    fileName: String,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onUnlockAndImport: (String) -> Unit
+) {
+    val style = LocalLivePinStyle.current
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = style.accentBright
+            )
+        },
+        title = {
+            Text(
+                text = "Unlock PDF Statement",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "$fileName is password-protected. Enter the PDF password to read and auto-log spends 100% offline (password is never saved).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("PDF Password") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPassword) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pdf_password_input")
+                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SignalCrimsonBright
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onUnlockAndImport(password.trim()) },
+                enabled = password.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = style.accentPrimary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("pdf_password_unlock_button")
+            ) {
+                Text("Unlock & Auto-Log")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+

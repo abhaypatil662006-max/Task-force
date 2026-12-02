@@ -524,8 +524,11 @@ class TaskRepository(
         return importTransactionMessages(rawMessage).logged.firstOrNull()
     }
 
-    suspend fun parseUpiStatementUri(uri: Uri): UpiStatementParseOutcome = withContext(Dispatchers.IO) {
-        UpiHistoryImporter.parseFromUri(context, uri)
+    suspend fun parseUpiStatementUri(
+        uri: Uri,
+        password: String = ""
+    ): UpiStatementParseOutcome = withContext(Dispatchers.IO) {
+        UpiHistoryImporter.parseFromUri(context, uri, password)
     }
 
     fun parseUpiHistoryText(rawBlock: String): List<ParsedTransaction> {
@@ -543,7 +546,7 @@ class TaskRepository(
         }
 
         val now = System.currentTimeMillis()
-        val existingRecent = expenseDao.getRecentExpensesOnce(500).toMutableList()
+        val existingRecent = expenseDao.getRecentExpensesOnce(2000).toMutableList()
         val newlyLogged = mutableListOf<ParsedTransaction>()
         var skippedDuplicates = 0
 
@@ -559,7 +562,10 @@ class TaskRepository(
                 val sameAmountAndMerchant = existing.dayKey == targetDayKey &&
                     kotlin.math.abs(existing.amount - txn.amount) < 0.01 &&
                     existing.title.equals(txn.merchant, ignoreCase = true) &&
-                    (txn.occurredAtMillis != null || kotlin.math.abs(now - existing.createdAtMillis) <= 300_000L)
+                    (
+                        (txn.occurredAtMillis != null && kotlin.math.abs(existing.createdAtMillis - txn.occurredAtMillis) <= 60_000L) ||
+                            (txn.occurredAtMillis == null && kotlin.math.abs(now - existing.createdAtMillis) <= 300_000L)
+                        )
                 sameRef || sameAmountAndMerchant
             }
 

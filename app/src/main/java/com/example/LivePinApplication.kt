@@ -11,6 +11,7 @@ import com.example.data.TaskRepository
 import com.example.livealert.LiveNotificationChannels
 import com.example.livealert.LivePinService
 import com.example.livealert.ReminderAlarmScheduler
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
 class LivePinApplication : Application() {
 
@@ -25,6 +26,7 @@ class LivePinApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { PDFBoxResourceLoader.init(applicationContext) }
         LiveNotificationChannels.ensureChannelsCreated(this)
         val database = LivePinDatabase.getInstance(this)
         val settingsStore = SettingsDataStore(this)

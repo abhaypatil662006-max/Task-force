@@ -674,7 +674,7 @@ fun DailyMoneyScreen(
                                 }
                             }
                             Text(
-                                text = "Import PhonePe, Paytm, GPay & Bank UPI history (CSV / PDF), or auto-log copied/shared alerts — 100% offline with zero sensitive permissions.",
+                                text = "Upload Navi Pay, PhonePe, Paytm, GPay & Bank UPI PDF/CSV statements to auto-log spends — 100% offline with zero sensitive permissions.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

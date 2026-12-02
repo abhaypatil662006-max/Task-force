@@ -632,11 +632,28 @@ class LivePinViewModel(
 
     fun parseUpiStatementUri(
         uri: Uri,
+        password: String = "",
         onResult: (UpiStatementParseOutcome) -> Unit
     ) {
         viewModelScope.launch {
-            val outcome = repository.parseUpiStatementUri(uri)
+            val outcome = repository.parseUpiStatementUri(uri, password)
             onResult(outcome)
+        }
+    }
+
+    fun autoImportUpiStatementUri(
+        uri: Uri,
+        password: String = "",
+        onResult: (UpiStatementParseOutcome, TransactionImportResult?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val outcome = repository.parseUpiStatementUri(uri, password)
+            if (outcome.transactions.isNotEmpty()) {
+                val imported = repository.importParsedTransactions(outcome.transactions)
+                onResult(outcome, imported)
+            } else {
+                onResult(outcome, null)
+            }
         }
     }
 
