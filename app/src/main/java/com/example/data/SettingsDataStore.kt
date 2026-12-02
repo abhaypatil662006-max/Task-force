@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -32,6 +33,7 @@ class SettingsDataStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val GLOSS_INTENSITY = stringPreferencesKey("gloss_intensity")
+        val CARD_TRANSLUCENCY = floatPreferencesKey("card_translucency")
         val CARD_ROUNDNESS = stringPreferencesKey("card_roundness")
         val CARD_DENSITY = stringPreferencesKey("card_density")
         val AURORA_ENABLED = booleanPreferencesKey("aurora_enabled")
@@ -67,6 +69,7 @@ class SettingsDataStore(private val context: Context) {
             glossIntensity = prefs[Keys.GLOSS_INTENSITY]?.let { name ->
                 GlossIntensity.entries.firstOrNull { it.name == name }
             } ?: GlossIntensity.CRYSTAL,
+            cardTranslucency = (prefs[Keys.CARD_TRANSLUCENCY] ?: 0.55f).coerceIn(0f, 0.85f),
             cardRoundness = prefs[Keys.CARD_ROUNDNESS]?.let { name ->
                 CardRoundness.entries.firstOrNull { it.name == name }
             } ?: CardRoundness.SMOOTH,
@@ -133,6 +136,12 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setGlossIntensity(intensity: GlossIntensity) {
         context.livePinDataStore.edit { it[Keys.GLOSS_INTENSITY] = intensity.name }
+    }
+
+    suspend fun setCardTranslucency(translucency: Float) {
+        context.livePinDataStore.edit {
+            it[Keys.CARD_TRANSLUCENCY] = translucency.coerceIn(0f, 0.85f)
+        }
     }
 
     suspend fun setCardRoundness(roundness: CardRoundness) {

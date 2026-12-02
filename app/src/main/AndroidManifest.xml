@@ -100,6 +100,9 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
             <intent-filter android:label="@string/action_log_spend_livepin">
                 <action android:name="android.intent.action.PROCESS_TEXT" />

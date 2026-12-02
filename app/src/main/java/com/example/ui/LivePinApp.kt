@@ -77,6 +77,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.budget.UpiStatementParseOutcome
 import com.example.capsule.CapsuleNavigationTarget
 import com.example.data.TaskWithSubTasks
 import com.example.data.formatMoney
@@ -86,6 +87,7 @@ import com.example.ui.components.DynamicCameraCapsule
 import com.example.ui.components.FloatingGlossNavBar
 import com.example.ui.components.GlossNavItem
 import com.example.ui.components.TaskEditorSheet
+import com.example.ui.components.UpiHistoryReviewSheet
 import com.example.ui.components.springPressScale
 import com.example.ui.screens.DailyMoneyScreen
 import com.example.ui.screens.DoneArchiveScreen
@@ -137,12 +139,45 @@ private fun LivePinAppContent(
     var showEditorSheet by remember { mutableStateOf(false) }
     var showBackdropSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskWithSubTasks?>(null) }
+    var pendingUpiOutcome by remember { mutableStateOf<UpiStatementParseOutcome?>(null) }
 
     val readClipboardText: () -> String? = {
         runCatching {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         }.getOrNull()
+    }
+
+    val upiStatementPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.parseUpiStatementUri(uri) { outcome ->
+                if (outcome.transactions.isNotEmpty()) {
+                    pendingUpiOutcome = outcome
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            message = outcome.errorMessage
+                                ?: "No outgoing UPI spends found in that statement.",
+                            duration = SnackbarDuration.Long
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val launchUpiStatementPicker: () -> Unit = {
+        upiStatementPickerLauncher.launch(
+            arrayOf(
+                "text/csv",
+                "text/comma-separated-values",
+                "text/plain",
+                "application/pdf",
+                "application/vnd.ms-excel"
+            )
+        )
     }
 
     val backdropPhotoPickerLauncher = rememberLauncherForActivityResult(
@@ -476,6 +511,17 @@ private fun LivePinAppContent(
                                     AppTab.LIVE -> LiveTasksScreen(
                                         uiState = uiState,
                                         onSelectFilter = viewModel::selectFilter,
+                                        onSelectSortMode = viewModel::selectSortMode,
+                                        onUpdateTaskPriority = { id, nextPriority ->
+                                            viewModel.updateTaskPriority(id, nextPriority)
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    message = "Priority set to ${nextPriority.label}",
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
+                                        },
                                         onQuickAddTask = { title, pinLive, dueAtMillis, priority ->
                                             viewModel.quickAddTask(title, pinLive, dueAtMillis, priority)
                                             if (pinLive && uiState.capabilities?.notificationsGranted == false) {
@@ -537,6 +583,7 @@ private fun LivePinAppContent(
                                         },
                                         onToggleSubTask = viewModel::toggleSubTask,
                                         onOpenMoneyTab = { currentTab = AppTab.MONEY },
+                                        onOpenUpiImport = launchUpiStatementPicker,
                                         onQuickLogExpense = { amt, label ->
                                             viewModel.addExpense(amt, label)
                                             scope.launch {
@@ -562,6 +609,7 @@ private fun LivePinAppContent(
 
                                     AppTab.MONEY -> DailyMoneyScreen(
                                         summary = uiState.dailySpendSummary,
+                                        monthlySummary = uiState.monthlySpendSummary,
                                         peopleDuesSummary = uiState.peopleDuesSummary,
                                         pinDailyBudgetLive = uiState.settings.pinDailyBudgetLive,
                                         autoTrackTransactionMessages = uiState.settings.autoTrackTransactionMessages,
@@ -569,7 +617,8 @@ private fun LivePinAppContent(
                                             viewModel.addExpense(amount, title, category)
                                         },
                                         onDeleteExpense = { id ->
-                                            val snapshot = uiState.dailySpendSummary.todayEntries.firstOrNull { it.id == id }
+                                            val snapshot = uiState.monthlySpendSummary.monthEntries.firstOrNull { it.id == id }
+                                                ?: uiState.dailySpendSummary.todayEntries.firstOrNull { it.id == id }
                                             viewModel.deleteExpense(id)
                                             scope.launch {
                                                 snackbarHostState.currentSnackbarData?.dismiss()
@@ -592,11 +641,20 @@ private fun LivePinAppContent(
                                         onUpdateBudget = { amount, symbol ->
                                             viewModel.setDailyBudget(amount, symbol)
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Daily spend limit updated")
+                                                snackbarHostState.showSnackbar("Spend limit updated")
+                                            }
+                                        },
+                                        onUpdateMonthlyBudget = { amount ->
+                                            viewModel.setMonthlyBudget(amount)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    if (amount > 0.0) "Monthly spend limit updated" else "Switched to daily spend limit"
+                                                )
                                             }
                                         },
                                         onTogglePinBudgetLive = viewModel::setPinDailyBudgetLive,
                                         onToggleAutoTrackTransactions = viewModel::setAutoTrackTransactionMessages,
+                                        onPickUpiStatementFile = launchUpiStatementPicker,
                                         onImportTransactionMessages = { rawBlock, onResult ->
                                             viewModel.importTransactionMessages(rawBlock) { result ->
                                                 onResult(result)
@@ -750,6 +808,7 @@ private fun LivePinAppContent(
                                         onPickCustomBackdropPhoto = launchBackdropPhotoPicker,
                                         onSelectCapsuleRightStyle = viewModel::setCapsuleRightStyle,
                                         onSelectGlossIntensity = viewModel::setGlossIntensity,
+                                        onChangeCardTranslucency = viewModel::setCardTranslucency,
                                         onSelectCardRoundness = viewModel::setCardRoundness,
                                         onSelectCardDensity = viewModel::setCardDensity,
                                         onToggleAurora = viewModel::setAuroraEnabled,
@@ -817,9 +876,40 @@ private fun LivePinAppContent(
         BackdropPickerSheet(
             selectedStyle = uiState.settings.backdropStyle,
             hasCustomPhoto = uiState.settings.customBackdropPath.isNotBlank(),
+            cardTranslucency = uiState.settings.cardTranslucency,
             onSelectBackdrop = viewModel::setBackdropStyle,
+            onChangeCardTranslucency = viewModel::setCardTranslucency,
             onPickCustomPhoto = launchBackdropPhotoPicker,
             onDismiss = { showBackdropSheet = false }
+        )
+    }
+
+    pendingUpiOutcome?.let { outcome ->
+        UpiHistoryReviewSheet(
+            outcome = outcome,
+            currencySymbol = uiState.dailySpendSummary.currencySymbol,
+            onDismiss = { pendingUpiOutcome = null },
+            onConfirmImport = { selectedTransactions ->
+                pendingUpiOutcome = null
+                viewModel.importParsedTransactions(selectedTransactions) { result ->
+                    val currency = uiState.dailySpendSummary.currencySymbol
+                    val msg = when {
+                        result.logged.isNotEmpty() && result.skippedDuplicates > 0 -> {
+                            val total = result.logged.sumOf { it.amount }
+                            "Imported ${result.logged.size} UPI spends (${formatMoney(total, currency)}), ${result.skippedDuplicates} duplicate skipped"
+                        }
+                        result.logged.isNotEmpty() -> {
+                            val total = result.logged.sumOf { it.amount }
+                            "Imported ${result.logged.size} UPI spends (${formatMoney(total, currency)})"
+                        }
+                        result.skippedDuplicates > 0 -> {
+                            "All ${result.skippedDuplicates} selected spends were already logged"
+                        }
+                        else -> "No spends imported"
+                    }
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            }
         )
     }
 }

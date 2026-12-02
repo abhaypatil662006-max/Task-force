@@ -22,12 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -201,12 +204,85 @@ fun BackdropPickerSection(
     }
 }
 
+@Composable
+fun GlassTranslucencySlider(
+    translucency: Float,
+    onTranslucencyChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val style = LocalLivePinStyle.current
+    val percent = (translucency.coerceIn(0f, 0.85f) * 100f).toInt()
+    val modeTag = when {
+        percent <= 15 -> "Solid"
+        percent <= 45 -> "Frosted"
+        percent <= 70 -> "Translucent"
+        else -> "Crystal Glass"
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Opacity,
+                    contentDescription = null,
+                    tint = style.accentBright,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Glass Translucency",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = style.accentPrimary.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, style.accentBright.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = "$modeTag • $percent%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = style.accentBright,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        Slider(
+            value = translucency.coerceIn(0f, 0.85f),
+            onValueChange = onTranslucencyChange,
+            valueRange = 0f..0.85f,
+            colors = SliderDefaults.colors(
+                thumbColor = style.accentBright,
+                activeTrackColor = style.accentPrimary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("glass_translucency_slider")
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackdropPickerSheet(
     selectedStyle: AppBackdropStyle,
     hasCustomPhoto: Boolean,
+    cardTranslucency: Float,
     onSelectBackdrop: (AppBackdropStyle) -> Unit,
+    onChangeCardTranslucency: (Float) -> Unit,
     onPickCustomPhoto: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -226,15 +302,20 @@ fun BackdropPickerSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Change App Background",
+                text = "Background & Glass Translucency",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Pick a curated atmospheric backdrop or choose any photo from your gallery.",
+                text = "Pick an atmospheric backdrop or gallery photo, and slide Glass Translucency to see more wallpaper through cards.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            GlassTranslucencySlider(
+                translucency = cardTranslucency,
+                onTranslucencyChange = onChangeCardTranslucency
             )
 
             BackdropPickerSection(

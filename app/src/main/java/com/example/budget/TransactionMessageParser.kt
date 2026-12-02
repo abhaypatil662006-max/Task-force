@@ -10,7 +10,9 @@ data class ParsedTransaction(
     val sourceLabel: String,
     val paymentMode: String = "UPI",
     val referenceId: String? = null,
-    val rawSnippet: String
+    val rawSnippet: String,
+    val dayKey: String? = null,
+    val occurredAtMillis: Long? = null
 )
 
 /**
@@ -265,7 +267,7 @@ object TransactionMessageParser {
         return "$sourceLabel Spend"
     }
 
-    private fun prettifyMerchantName(raw: String): String {
+    internal fun prettifyMerchantName(raw: String): String {
         val cleaned = raw
             .replace(Regex("""(?i)\b(pvt\.?\s*ltd\.?|private limited|limited|ltd\.?|india)\b"""), "")
             .replace(Regex("""\s+"""), " ")
@@ -330,7 +332,7 @@ object TransactionMessageParser {
         }
     }
 
-    private fun classifyCategory(text: String): ExpenseCategory {
+    internal fun classifyCategory(text: String): ExpenseCategory {
         val lower = text.lowercase(Locale.US)
         return when {
             listOf(

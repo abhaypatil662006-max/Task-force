@@ -78,6 +78,7 @@ import com.example.data.LivePinSettings
 import com.example.livealert.LiveCapabilitiesStatus
 import com.example.livealert.LiveDiagnostics
 import com.example.ui.components.BackdropPickerSection
+import com.example.ui.components.GlassTranslucencySlider
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.LocalLivePinStyle
@@ -103,6 +104,7 @@ fun LiveSetupScreen(
     onPickCustomBackdropPhoto: () -> Unit,
     onSelectCapsuleRightStyle: (CapsuleRightStyle) -> Unit,
     onSelectGlossIntensity: (GlossIntensity) -> Unit,
+    onChangeCardTranslucency: (Float) -> Unit,
     onSelectCardRoundness: (CardRoundness) -> Unit,
     onSelectCardDensity: (CardDensity) -> Unit,
     onToggleAurora: (Boolean) -> Unit,
@@ -288,6 +290,12 @@ fun LiveSetupScreen(
                         selected = settings.glossIntensity,
                         onSelect = onSelectGlossIntensity,
                         testTagPrefix = "gloss_intensity"
+                    )
+
+                    // Live Card Glass Translucency Slider
+                    GlassTranslucencySlider(
+                        translucency = settings.cardTranslucency,
+                        onTranslucencyChange = onChangeCardTranslucency
                     )
 
                     // Card Roundness Selector

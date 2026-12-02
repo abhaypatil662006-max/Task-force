@@ -34,7 +34,10 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ButtonDefaults
@@ -95,6 +98,7 @@ fun ReminderTaskCard(
     onTogglePin: (Boolean) -> Unit,
     onFocusInCapsule: () -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
+    onCyclePriority: (TaskPriority) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val task = item.task
@@ -260,34 +264,39 @@ fun ReminderTaskCard(
             elevation = if (isFocusedInCapsule || isOverdue || isHighPriority) 9.dp else 5.dp,
             onClick = onClick
         ) {
-            // Subtle luminous vertical leading accent bar for High-priority tasks
-            if (isHighPriority && !isOverdue) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 4.dp, top = 14.dp, bottom = 14.dp)
-                        .width(3.dp)
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    SignalCrimsonBright,
-                                    SignalCrimson.copy(alpha = 0.45f)
-                                )
+            // Color-coded vertical leading priority indicator bar (High = Crimson, Medium = Amber, Low = Mint)
+            val stripeWidth = when (task.priority) {
+                TaskPriority.HIGH -> 4.dp
+                TaskPriority.MEDIUM -> 3.dp
+                TaskPriority.LOW -> 2.5.dp
+            }
+            val stripeHeight = when (task.priority) {
+                TaskPriority.HIGH -> 50.dp
+                TaskPriority.MEDIUM -> 38.dp
+                TaskPriority.LOW -> 28.dp
+            }
+            val stripeColor = if (isOverdue) SignalCrimsonBright else priorityColor
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 4.dp, top = 12.dp, bottom = 12.dp)
+                    .width(stripeWidth)
+                    .height(stripeHeight)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                stripeColor,
+                                stripeColor.copy(alpha = if (isHighPriority) 0.50f else 0.30f)
                             )
                         )
-                )
-            }
+                    )
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = if (isHighPriority && !isOverdue) {
-                            if (style.isCompact) 14.dp else 17.dp
-                        } else {
-                            if (style.isCompact) 10.dp else 14.dp
-                        },
+                        start = if (style.isCompact) 14.dp else 17.dp,
                         end = if (style.isCompact) 10.dp else 14.dp,
                         top = if (style.isCompact) 9.dp else 14.dp,
                         bottom = if (style.isCompact) 9.dp else 14.dp
@@ -354,30 +363,56 @@ fun ReminderTaskCard(
                                     )
                                 }
                             }
-                            if (isHighPriority) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = SignalCrimson.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, SignalCrimsonBright.copy(alpha = 0.42f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Flag,
-                                            contentDescription = "High priority",
-                                            tint = SignalCrimsonBright,
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                        Text(
-                                            text = "HIGH",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = SignalCrimsonBright,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                            // Distinct Priority Indicator Pill (High / Medium / Low) — tap to cycle priority
+                            val nextPriority = when (task.priority) {
+                                TaskPriority.LOW -> TaskPriority.MEDIUM
+                                TaskPriority.MEDIUM -> TaskPriority.HIGH
+                                TaskPriority.HIGH -> TaskPriority.LOW
+                            }
+                            val priorityIcon = when (task.priority) {
+                                TaskPriority.HIGH -> Icons.Rounded.KeyboardDoubleArrowUp
+                                TaskPriority.MEDIUM -> Icons.Rounded.DragHandle
+                                TaskPriority.LOW -> Icons.Rounded.KeyboardArrowDown
+                            }
+                            val priorityBadgeText = when (task.priority) {
+                                TaskPriority.HIGH -> "HIGH"
+                                TaskPriority.MEDIUM -> "MED"
+                                TaskPriority.LOW -> "LOW"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = priorityColor.copy(alpha = if (isHighPriority) 0.20f else 0.14f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    priorityColor.copy(alpha = if (isHighPriority) 0.55f else 0.38f)
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        if (style.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onCyclePriority(nextPriority)
                                     }
+                                    .testTag("task_priority_badge_${task.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = priorityIcon,
+                                        contentDescription = "${task.priority.label} priority — tap to change",
+                                        tint = priorityColor,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = priorityBadgeText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = priorityColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                             if (isOverdue) {

@@ -24,8 +24,13 @@
 
     <!-- Filters & Sections -->
     <string name="filter_all_active">All Active</string>
+    <string name="filter_high_priority">High Priority</string>
     <string name="filter_live_pinned">Pinned Live</string>
     <string name="filter_scheduled">Scheduled</string>
+    <string name="priority_group_high">HIGH PRIORITY</string>
+    <string name="priority_group_medium">MEDIUM PRIORITY</string>
+    <string name="priority_group_low">LOW PRIORITY</string>
+    <string name="cd_sort_tasks">Sort tasks</string>
 
     <!-- Hero Live Capsule -->
     <string name="hero_live_status_active">LIVE IN STATUS BAR</string>
@@ -134,6 +139,12 @@
     <string name="people_dues_empty_title">No pending money to take</string>
     <string name="people_dues_empty_subtitle">Track money you spent for friends or family and see how much is remaining to be taken back.</string>
     <string name="cd_delete_person_due">Delete person money entry</string>
+
+    <!-- Safe Offline UPI History Importer -->
+    <string name="upi_review_title">Review UPI Spends</string>
+    <string name="upi_shield_sheet_title">Safe &amp; Offline UPI Tracking</string>
+    <string name="upi_import_file_action">Import UPI History (CSV / PDF)</string>
+    <string name="upi_safety_badge">100% Offline • Safe &amp; Legal</string>
 
     <!-- Accessibility Content Descriptions -->
     <string name="cd_add_reminder">Create new reminder</string>

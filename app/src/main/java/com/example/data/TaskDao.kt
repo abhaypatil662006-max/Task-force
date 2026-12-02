@@ -109,6 +109,9 @@ interface TaskDao {
     @Query("UPDATE reminder_tasks SET isLivePinned = :isPinned WHERE id = :taskId")
     suspend fun setLivePinned(taskId: Long, isPinned: Boolean)
 
+    @Query("UPDATE reminder_tasks SET priority = :priority WHERE id = :taskId")
+    suspend fun updateTaskPriority(taskId: Long, priority: TaskPriority)
+
     @Query("UPDATE reminder_tasks SET dueAtMillis = :newDueAt, timerStartMillis = :startedAt, isLivePinned = 1 WHERE id = :taskId")
     suspend fun snoozeTask(taskId: Long, newDueAt: Long, startedAt: Long = System.currentTimeMillis())
 

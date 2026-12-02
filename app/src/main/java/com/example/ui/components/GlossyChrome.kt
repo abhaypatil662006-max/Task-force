@@ -429,13 +429,25 @@ fun GlossyGlassCard(
     )
 
     val sheen = style.glossMultiplier
+    val translucency = style.cardTranslucency.coerceIn(0f, 0.85f)
+    val darkAlphaTop = (0.92f - translucency * 0.78f).coerceIn(0.22f, 0.92f)
+    val darkAlphaMid = (0.88f - translucency * 0.78f).coerceIn(0.18f, 0.88f)
+    val darkAlphaBottom = (0.94f - translucency * 0.76f).coerceIn(0.24f, 0.94f)
+    val lightAlphaTop = (0.95f - translucency * 0.68f).coerceIn(0.32f, 0.95f)
+    val lightAlphaMid = (0.88f - translucency * 0.66f).coerceIn(0.26f, 0.88f)
+    val lightAlphaBottom = (0.92f - translucency * 0.66f).coerceIn(0.30f, 0.92f)
+    val resolvedElevation = if (translucency > 0.45f) {
+        (elevation.value * (1f - (translucency - 0.45f) * 0.75f)).coerceAtLeast(1f).dp
+    } else {
+        elevation
+    }
 
     val glassFill = if (style.isDark) {
         Brush.linearGradient(
             colors = listOf(
-                Color(0xFF232331).copy(alpha = (0.88f - 0.06f * sheen).coerceIn(0.76f, 0.92f)),
-                Color(0xFF15151E).copy(alpha = 0.84f),
-                Color(0xFF111118).copy(alpha = 0.90f)
+                Color(0xFF232333).copy(alpha = darkAlphaTop),
+                Color(0xFF14141F).copy(alpha = darkAlphaMid),
+                Color(0xFF101018).copy(alpha = darkAlphaBottom)
             ),
             start = Offset(0f, 0f),
             end = Offset(900f, 900f)
@@ -443,9 +455,9 @@ fun GlossyGlassCard(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.94f),
-                Color(0xFFF6F5FA).copy(alpha = 0.86f),
-                Color(0xFFEEEFF6).copy(alpha = 0.90f)
+                Color.White.copy(alpha = lightAlphaTop),
+                Color(0xFFF6F5FA).copy(alpha = lightAlphaMid),
+                Color(0xFFEEEFF6).copy(alpha = lightAlphaBottom)
             ),
             start = Offset(0f, 0f),
             end = Offset(900f, 900f)
@@ -455,18 +467,18 @@ fun GlossyGlassCard(
     val specularBorder = if (animatedAccent != Color.Transparent) {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = ((if (style.isDark) 0.34f else 0.85f) * sheen).coerceAtMost(0.95f)),
-                animatedAccent.copy(alpha = 0.72f),
-                animatedAccent.copy(alpha = 0.24f),
-                Color.White.copy(alpha = if (style.isDark) 0.10f else 0.45f)
+                Color.White.copy(alpha = ((if (style.isDark) 0.42f else 0.90f) * sheen).coerceAtMost(0.95f)),
+                animatedAccent.copy(alpha = 0.74f),
+                animatedAccent.copy(alpha = 0.28f),
+                Color.White.copy(alpha = if (style.isDark) 0.16f else 0.52f)
             )
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = ((if (style.isDark) 0.24f else 0.90f) * sheen).coerceAtMost(0.95f)),
-                Color.White.copy(alpha = if (style.isDark) 0.08f else 0.35f),
-                Color.White.copy(alpha = if (style.isDark) 0.04f else 0.20f)
+                Color.White.copy(alpha = ((if (style.isDark) 0.34f else 0.92f) * sheen).coerceAtMost(0.95f)),
+                Color.White.copy(alpha = if (style.isDark) 0.14f else 0.42f),
+                Color.White.copy(alpha = if (style.isDark) 0.08f else 0.26f)
             )
         )
     }
@@ -493,7 +505,7 @@ fun GlossyGlassCard(
                 scaleY = scale
             }
             .shadow(
-                elevation = elevation,
+                elevation = resolvedElevation,
                 shape = resolvedShape,
                 ambientColor = if (animatedAccent != Color.Transparent) animatedAccent else Color.Black,
                 spotColor = if (animatedAccent != Color.Transparent) animatedAccent else Color.Black
@@ -668,18 +680,24 @@ fun FloatingGlossNavBar(
 ) {
     val style = LocalLivePinStyle.current
     val haptic = LocalHapticFeedback.current
+    val dockTranslucency = style.cardTranslucency.coerceIn(0f, 0.85f)
+    val dockDarkTop = (0.94f - dockTranslucency * 0.68f).coerceIn(0.32f, 0.94f)
+    val dockDarkBot = (0.96f - dockTranslucency * 0.64f).coerceIn(0.36f, 0.96f)
+    val dockLightTop = (0.96f - dockTranslucency * 0.58f).coerceIn(0.42f, 0.96f)
+    val dockLightBot = (0.93f - dockTranslucency * 0.56f).coerceIn(0.40f, 0.93f)
+
     val dockBackground = if (style.isDark) {
         Brush.verticalGradient(
             listOf(
-                Color(0xFF1F1F2C).copy(alpha = 0.92f),
-                Color(0xFF111119).copy(alpha = 0.95f)
+                Color(0xFF1F1F2C).copy(alpha = dockDarkTop),
+                Color(0xFF111119).copy(alpha = dockDarkBot)
             )
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.95f),
-                Color(0xFFF3F3F8).copy(alpha = 0.92f)
+                Color.White.copy(alpha = dockLightTop),
+                Color(0xFFF3F3F8).copy(alpha = dockLightBot)
             )
         )
     }

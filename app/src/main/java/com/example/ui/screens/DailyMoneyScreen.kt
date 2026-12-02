@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -107,15 +109,19 @@ import com.example.R
 import com.example.data.DailySpendSummary
 import com.example.data.ExpenseCategory
 import com.example.data.ExpenseEntryEntity
+import com.example.data.MonthlySpendSummary
 import com.example.data.PeopleDuesSummary
 import com.example.data.TransactionImportResult
 import com.example.data.formatCompactMoney
 import com.example.data.formatMoney
+import com.example.data.strictMonthlyOverspendHeadline
+import com.example.data.strictMonthlyOverspendWarning
 import com.example.data.strictOverspendHeadline
 import com.example.data.strictOverspendWarning
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.components.LiquidProgressBar
 import com.example.ui.components.PeopleDuesSection
+import com.example.ui.components.UpiSafetyGuideSheet
 import com.example.ui.components.springPressScale
 import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -131,6 +137,7 @@ import kotlin.math.abs
 @Composable
 fun DailyMoneyScreen(
     summary: DailySpendSummary,
+    monthlySummary: MonthlySpendSummary,
     peopleDuesSummary: PeopleDuesSummary,
     pinDailyBudgetLive: Boolean,
     autoTrackTransactionMessages: Boolean,
@@ -138,9 +145,11 @@ fun DailyMoneyScreen(
     onDeleteExpense: (Long) -> Unit,
     onClearToday: () -> Unit,
     onUpdateBudget: (amount: Double, currencySymbol: String) -> Unit,
+    onUpdateMonthlyBudget: (amount: Double) -> Unit,
     onTogglePinBudgetLive: (Boolean) -> Unit,
     onToggleAutoTrackTransactions: (Boolean) -> Unit,
     onReadClipboardTransaction: () -> Unit,
+    onPickUpiStatementFile: () -> Unit,
     onImportTransactionMessages: (rawBlock: String, onResult: (TransactionImportResult) -> Unit) -> Unit,
     onAddPersonDue: (personName: String, amount: Double, note: String, alsoLogToday: Boolean) -> Unit,
     onRecordPersonPayment: (id: Long, receivedDelta: Double) -> Unit,
@@ -153,11 +162,14 @@ fun DailyMoneyScreen(
     val style = LocalLivePinStyle.current
     val haptic = LocalHapticFeedback.current
 
+    var useMonthlyMode by rememberSaveable { mutableStateOf(true) }
+    var logFilter by rememberSaveable { mutableStateOf("MONTH") }
     var amountInput by rememberSaveable { mutableStateOf("") }
     var titleInput by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(ExpenseCategory.FOOD) }
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showPasteTxnDialog by remember { mutableStateOf(false) }
+    var showUpiSafetyGuide by remember { mutableStateOf(false) }
     var showOverspendRoastDialog by remember { mutableStateOf(false) }
     var roastDialogSummary by remember { mutableStateOf<DailySpendSummary?>(null) }
 
@@ -196,8 +208,15 @@ fun DailyMoneyScreen(
         }
     }
 
+    val activeIsOverBudget = if (useMonthlyMode) monthlySummary.isOverBudget else summary.isOverBudget
+    val activeSpentFraction = if (useMonthlyMode) monthlySummary.spentFraction else summary.spentFraction
+    val activeSpentPercent = if (useMonthlyMode) monthlySummary.spentPercent else summary.spentPercent
+    val activeLimitAmount = if (useMonthlyMode) monthlySummary.effectiveMonthlyBudget else summary.dailyBudget
+    val activeRemaining = if (useMonthlyMode) monthlySummary.remainingThisMonth else summary.remainingToday
+    val activeSpent = if (useMonthlyMode) monthlySummary.spentThisMonth else summary.spentToday
+
     val animatedFraction by animateFloatAsState(
-        targetValue = summary.spentFraction,
+        targetValue = activeSpentFraction,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessLow
@@ -206,8 +225,8 @@ fun DailyMoneyScreen(
     )
 
     val gaugeColor = when {
-        summary.isOverBudget -> SignalCrimsonBright
-        summary.spentPercent >= 75 -> ElectricAmber
+        activeIsOverBudget -> SignalCrimsonBright
+        activeSpentPercent >= 75 -> ElectricAmber
         else -> MintPulse
     }
 
@@ -218,10 +237,10 @@ fun DailyMoneyScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. STRICT OVERSPEND WARNING BANNER (Pulses crimson whenever user exceeds daily limit)
+        // 1. STRICT OVERSPEND WARNING BANNER (Pulses crimson whenever user exceeds active limit)
         item(key = "overspend_banner") {
             AnimatedVisibility(
-                visible = summary.isOverBudget,
+                visible = activeIsOverBudget,
                 enter = fadeIn(tween(220)) + expandVertically(),
                 exit = fadeOut(tween(180)) + shrinkVertically()
             ) {
@@ -267,13 +286,21 @@ fun DailyMoneyScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = strictOverspendHeadline(summary),
+                                text = if (useMonthlyMode) {
+                                    strictMonthlyOverspendHeadline(monthlySummary)
+                                } else {
+                                    strictOverspendHeadline(summary)
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = SignalCrimsonBright
                             )
                             Text(
-                                text = strictOverspendWarning(summary),
+                                text = if (useMonthlyMode) {
+                                    strictMonthlyOverspendWarning(monthlySummary)
+                                } else {
+                                    strictOverspendWarning(summary)
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -284,7 +311,7 @@ fun DailyMoneyScreen(
             }
         }
 
-        // 2. HERO DAILY SPENT & REMAINING BALANCE CARD
+        // 2. HERO MONTHLY / DAILY SPENT & REMAINING BALANCE CARD
         item(key = "hero_budget_card") {
             GlossyGlassCard(
                 modifier = Modifier
@@ -316,7 +343,11 @@ fun DailyMoneyScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "TODAY'S MONEY RADAR",
+                                text = if (useMonthlyMode) {
+                                    monthlySummary.monthLabel.uppercase()
+                                } else {
+                                    "TODAY'S RADAR"
+                                },
                                 fontFamily = JetBrainsMonoFontFamily,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = gaugeColor,
@@ -340,15 +371,61 @@ fun DailyMoneyScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit daily limit",
+                                    contentDescription = if (useMonthlyMode) "Edit monthly limit" else "Edit daily limit",
                                     tint = style.accentBright,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "Limit: ${formatMoney(summary.dailyBudget, summary.currencySymbol)}",
+                                    text = "${if (useMonthlyMode) "Monthly" else "Daily"}: ${formatCompactMoney(activeLimitAmount, summary.currencySymbol)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                            }
+                        }
+                    }
+
+                    // Monthly Limit vs Daily Limit Mode Switcher
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(true to "Monthly Limit", false to "Daily Limit").forEach { (isMonthly, label) ->
+                            val selected = useMonthlyMode == isMonthly
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (selected) style.accentPrimary else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable {
+                                        if (style.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        useMonthlyMode = isMonthly
+                                        if (isMonthly && logFilter == "TODAY") {
+                                            logFilter = "MONTH"
+                                        } else if (!isMonthly && logFilter == "MONTH") {
+                                            logFilter = "TODAY"
+                                        }
+                                    }
+                                    .testTag(if (isMonthly) "money_mode_monthly_chip" else "money_mode_daily_chip")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -389,14 +466,14 @@ fun DailyMoneyScreen(
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "${summary.spentPercent}%",
+                                    text = "$activeSpentPercent%",
                                     fontFamily = JetBrainsMonoFontFamily,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (summary.isOverBudget) "OVER" else "USED",
+                                    text = if (activeIsOverBudget) "OVER" else "USED",
                                     fontFamily = JetBrainsMonoFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = gaugeColor
@@ -410,36 +487,56 @@ fun DailyMoneyScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = if (summary.isOverBudget) "OVERSPENT BY" else "REMAINING TODAY",
+                                    text = when {
+                                        activeIsOverBudget -> "OVERSPENT BY"
+                                        useMonthlyMode -> "REMAINING THIS MONTH"
+                                        else -> "REMAINING TODAY"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = formatMoney(abs(summary.remainingToday), summary.currencySymbol),
+                                    text = formatMoney(abs(activeRemaining), summary.currencySymbol),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (summary.isOverBudget) SignalCrimsonBright else MintPulse
+                                    color = if (activeIsOverBudget) SignalCrimsonBright else MintPulse
                                 )
                             }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "SPENT",
+                                        text = if (useMonthlyMode) "SPENT" else "TODAY",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = formatMoney(summary.spentToday, summary.currencySymbol),
+                                        text = formatCompactMoney(activeSpent, summary.currencySymbol),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                }
+                                if (useMonthlyMode) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "SAFE/DAY",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = formatCompactMoney(monthlySummary.dailySafeAllowance, summary.currencySymbol),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MintPulse
+                                        )
+                                    }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -462,7 +559,7 @@ fun DailyMoneyScreen(
                     LiquidProgressBar(
                         progress = animatedFraction,
                         primaryColor = gaugeColor,
-                        secondaryColor = if (summary.isOverBudget) SignalCrimson else style.accentBright,
+                        secondaryColor = if (activeIsOverBudget) SignalCrimson else style.accentBright,
                         height = 8.dp
                     )
 
@@ -550,7 +647,7 @@ fun DailyMoneyScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Smart Auto-Transaction",
+                                    text = "UPI Spend Tracker",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -561,7 +658,7 @@ fun DailyMoneyScreen(
                                     border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = if (autoTrackTransactionMessages) "READY" else "PAUSED",
+                                        text = if (autoTrackTransactionMessages) "UPI READY" else "PAUSED",
                                         fontFamily = JetBrainsMonoFontFamily,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = badgeAccent,
@@ -571,7 +668,7 @@ fun DailyMoneyScreen(
                                 }
                             }
                             Text(
-                                text = "Auto-logs copied bank SMS & UPI alerts on open, or Share / highlight any alert → Log Spend to LivePin. Zero sensitive permissions.",
+                                text = "Import PhonePe, Paytm, GPay & Bank UPI history (CSV / PDF), or auto-log copied/shared alerts — 100% offline with zero sensitive permissions.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -587,31 +684,62 @@ fun DailyMoneyScreen(
                         )
                     }
 
+                    // Primary Safe & Legal UPI History Importer (Zero-permission Android Document Picker)
+                    Button(
+                        onClick = {
+                            if (style.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onPickUpiStatementFile()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = style.accentPrimary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("import_upi_history_file_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.UploadFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.upi_import_file_action),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        OutlinedButton(
                             onClick = {
                                 if (style.hapticsEnabled) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 onReadClipboardTransaction()
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = style.accentPrimary,
-                                contentColor = Color.White
-                            ),
                             shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, style.accentBright.copy(alpha = 0.42f)),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .testTag("read_clipboard_txn_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentPaste,
                                 contentDescription = null,
+                                tint = style.accentBright,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -630,7 +758,7 @@ fun DailyMoneyScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .testTag("paste_transaction_sms_button")
                         ) {
                             Icon(
@@ -645,6 +773,46 @@ fun DailyMoneyScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // 100% Offline Privacy & Legal Security Shield Strip
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MintPulse.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showUpiSafetyGuide = true }
+                            .testTag("open_upi_safety_guide_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = stringResource(R.string.upi_safety_badge),
+                                tint = MintPulse,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.upi_safety_badge),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MintPulse,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "How it works →",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -835,8 +1003,9 @@ fun DailyMoneyScreen(
             }
         }
 
-        // 4. CATEGORY BREAKDOWN (if spent > 0 today)
-        if (summary.categoryTotals.isNotEmpty()) {
+        // 4. CATEGORY BREAKDOWN (Monthly or Today based on mode)
+        val activeCategories = if (useMonthlyMode) monthlySummary.categoryTotals else summary.categoryTotals
+        if (activeCategories.isNotEmpty()) {
             item(key = "category_breakdown") {
                 GlossyGlassCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -849,7 +1018,7 @@ fun DailyMoneyScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "TODAY BY CATEGORY",
+                            text = if (useMonthlyMode) "THIS MONTH BY CATEGORY" else "TODAY BY CATEGORY",
                             fontFamily = JetBrainsMonoFontFamily,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -860,7 +1029,7 @@ fun DailyMoneyScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            summary.categoryTotals.forEach { (cat, total) ->
+                            activeCategories.forEach { (cat, total) ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f),
@@ -891,43 +1060,84 @@ fun DailyMoneyScreen(
             }
         }
 
-        // 5. TODAY'S EXPENSES HEADER
+        // 5. SPENDING LOG HEADER + FILTER CHIPS (This Month / Today / UPI)
+        val upiMonthEntries = monthlySummary.monthEntries.filter {
+            it.note.contains("Auto (", ignoreCase = true) || it.note.contains("UPI", ignoreCase = true)
+        }
+        val displayedEntries = when (logFilter) {
+            "TODAY" -> summary.todayEntries
+            "UPI" -> upiMonthEntries
+            else -> monthlySummary.monthEntries
+        }
+
         item(key = "today_log_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "TODAY'S SPENDING LOG (${summary.todayEntries.size})",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (summary.todayEntries.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.swipe_hint_expenses),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                            modifier = Modifier.testTag("expenses_swipe_hint_label")
+                            text = when (logFilter) {
+                                "TODAY" -> "TODAY'S SPENDING LOG (${summary.todayEntries.size})"
+                                "UPI" -> "UPI & AUTO-TRACKED (${upiMonthEntries.size})"
+                                else -> "${monthlySummary.monthLabel.uppercase()} LOG (${monthlySummary.monthEntries.size})"
+                            },
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (displayedEntries.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.swipe_hint_expenses),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                modifier = Modifier.testTag("expenses_swipe_hint_label")
+                            )
+                        }
+                    }
+                    if (summary.todayEntries.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearToday,
+                            modifier = Modifier.testTag("clear_today_expenses_button")
+                        ) {
+                            Text("Reset Today", color = SignalCrimsonBright)
+                        }
                     }
                 }
-                if (summary.todayEntries.isNotEmpty()) {
-                    TextButton(
-                        onClick = onClearToday,
-                        modifier = Modifier.testTag("clear_today_expenses_button")
-                    ) {
-                        Text("Reset Today", color = SignalCrimsonBright)
-                    }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = logFilter == "MONTH",
+                        onClick = { logFilter = "MONTH" },
+                        label = { Text("This Month (${monthlySummary.monthEntries.size})") },
+                        modifier = Modifier.testTag("expense_log_filter_month")
+                    )
+                    FilterChip(
+                        selected = logFilter == "TODAY",
+                        onClick = { logFilter = "TODAY" },
+                        label = { Text("Today (${summary.todayEntries.size})") },
+                        modifier = Modifier.testTag("expense_log_filter_today")
+                    )
+                    FilterChip(
+                        selected = logFilter == "UPI",
+                        onClick = { logFilter = "UPI" },
+                        label = { Text("UPI (${upiMonthEntries.size})") },
+                        modifier = Modifier.testTag("expense_log_filter_upi")
+                    )
                 }
             }
         }
 
-        if (summary.todayEntries.isEmpty()) {
+        if (displayedEntries.isEmpty()) {
             item(key = "empty_expenses") {
                 GlossyGlassCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -955,12 +1165,19 @@ fun DailyMoneyScreen(
                         }
                         Column {
                             Text(
-                                text = "Zero spent today!",
+                                text = when (logFilter) {
+                                    "UPI" -> "No UPI spends imported yet"
+                                    "TODAY" -> "Zero spent today!"
+                                    else -> "No expenses logged this month"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Full ${formatMoney(summary.dailyBudget, summary.currencySymbol)} budget remaining. Log expenses above or from your Live Capsule.",
+                                text = when (logFilter) {
+                                    "UPI" -> "Tap 'Import UPI History (CSV / PDF)' above or share a PhonePe / Paytm / GPay receipt to LivePin."
+                                    else -> "Full ${formatMoney(activeLimitAmount, summary.currencySymbol)} limit remaining. Log expenses or import UPI history above."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -969,9 +1186,10 @@ fun DailyMoneyScreen(
                 }
             }
         } else {
-            items(summary.todayEntries, key = { it.id }) { entry ->
+            items(displayedEntries, key = { it.id }) { entry ->
                 ExpenseItemCard(
                     entry = entry,
+                    todayKey = summary.dayKey,
                     currencySymbol = summary.currencySymbol,
                     onDelete = { onDeleteExpense(entry.id) },
                     modifier = Modifier.animateItem(
@@ -1051,12 +1269,24 @@ fun DailyMoneyScreen(
     }
 
     if (showBudgetDialog) {
-        EditDailyBudgetDialog(
-            currentBudget = summary.dailyBudget,
+        EditBudgetLimitDialog(
+            initialMonthlyMode = useMonthlyMode,
+            currentMonthlyBudget = monthlySummary.effectiveMonthlyBudget,
+            currentDailyBudget = summary.dailyBudget,
+            daysInMonth = monthlySummary.daysInMonth,
             currentCurrency = summary.currencySymbol,
             onDismiss = { showBudgetDialog = false },
-            onSave = { newBudget, newCurrency ->
-                onUpdateBudget(newBudget, newCurrency)
+            onSaveMonthly = { newMonthly, newCurrency ->
+                onUpdateMonthlyBudget(newMonthly)
+                val derivedDaily = (newMonthly / monthlySummary.daysInMonth.coerceAtLeast(1)).coerceAtLeast(1.0)
+                onUpdateBudget(derivedDaily, newCurrency)
+                useMonthlyMode = true
+                showBudgetDialog = false
+            },
+            onSaveDaily = { newDaily, newCurrency ->
+                onUpdateBudget(newDaily, newCurrency)
+                onUpdateMonthlyBudget(0.0)
+                useMonthlyMode = false
                 showBudgetDialog = false
             }
         )
@@ -1126,19 +1356,33 @@ fun DailyMoneyScreen(
             }
         )
     }
+
+    if (showUpiSafetyGuide) {
+        UpiSafetyGuideSheet(
+            onDismiss = { showUpiSafetyGuide = false },
+            onPickStatementFile = onPickUpiStatementFile
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExpenseItemCard(
     entry: ExpenseEntryEntity,
+    todayKey: String,
     currencySymbol: String,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val style = LocalLivePinStyle.current
     val haptic = LocalHapticFeedback.current
-    val timeText = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
+    val timeText = remember(entry.createdAtMillis, entry.dayKey, todayKey) {
+        if (entry.dayKey == todayKey) {
+            SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
+        } else {
+            SimpleDateFormat("MMM d • h:mm a", Locale.getDefault()).format(Date(entry.createdAtMillis))
+        }
+    }
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -1291,26 +1535,62 @@ private fun ExpenseItemCard(
 }
 
 @Composable
-private fun EditDailyBudgetDialog(
-    currentBudget: Double,
+private fun EditBudgetLimitDialog(
+    initialMonthlyMode: Boolean,
+    currentMonthlyBudget: Double,
+    currentDailyBudget: Double,
+    daysInMonth: Int,
     currentCurrency: String,
     onDismiss: () -> Unit,
-    onSave: (Double, String) -> Unit
+    onSaveMonthly: (Double, String) -> Unit,
+    onSaveDaily: (Double, String) -> Unit
 ) {
-    var budgetText by remember {
+    var editingMonthly by remember { mutableStateOf(initialMonthlyMode) }
+    var monthlyText by remember {
         mutableStateOf(
-            if (currentBudget % 1.0 == 0.0) currentBudget.toLong().toString() else currentBudget.toString()
+            if (currentMonthlyBudget % 1.0 == 0.0) currentMonthlyBudget.toLong().toString() else currentMonthlyBudget.toString()
+        )
+    }
+    var dailyText by remember {
+        mutableStateOf(
+            if (currentDailyBudget % 1.0 == 0.0) currentDailyBudget.toLong().toString() else currentDailyBudget.toString()
         )
     }
     var currency by remember { mutableStateOf(currentCurrency) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set Daily Spend Limit") },
+        title = { Text(if (editingMonthly) "Set Monthly Spend Limit" else "Set Daily Spend Limit") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = editingMonthly,
+                        onClick = { editingMonthly = true },
+                        label = { Text("Monthly Limit") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("dialog_mode_monthly_chip")
+                    )
+                    FilterChip(
+                        selected = !editingMonthly,
+                        onClick = { editingMonthly = false },
+                        label = { Text("Daily Limit") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("dialog_mode_daily_chip")
+                    )
+                }
+
                 Text(
-                    text = "LivePin tracks your spending against this daily cap and warns you strictly if you overspend.",
+                    text = if (editingMonthly) {
+                        "Track your full monthly budget and automatically calculate a safe daily spending pace across $daysInMonth days."
+                    } else {
+                        "Track your spending against a strict daily cap and warn you if you overspend today."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1326,34 +1606,68 @@ private fun EditDailyBudgetDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = budgetText,
-                    onValueChange = { raw ->
-                        val filtered = raw.filter { it.isDigit() || it == '.' }
-                        if (filtered.count { it == '.' } <= 1) budgetText = filtered
-                    },
-                    label = { Text("Daily Limit") },
-                    prefix = { Text(currency, fontWeight = FontWeight.Bold) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("budget_limit_input")
-                )
+                if (editingMonthly) {
+                    OutlinedTextField(
+                        value = monthlyText,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) monthlyText = filtered
+                        },
+                        label = { Text("Monthly Limit") },
+                        prefix = { Text(currency, fontWeight = FontWeight.Bold) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("budget_monthly_limit_input")
+                    )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(300, 500, 1000, 2000, 5000).forEach { preset ->
-                        OutlinedButton(
-                            onClick = { budgetText = preset.toString() },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("$currency$preset", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(5000, 10000, 15000, 25000, 50000).forEach { preset ->
+                            OutlinedButton(
+                                onClick = { monthlyText = preset.toString() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("$currency${preset / 1000}k", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = dailyText,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) dailyText = filtered
+                        },
+                        label = { Text("Daily Limit") },
+                        prefix = { Text(currency, fontWeight = FontWeight.Bold) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("budget_limit_input")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(300, 500, 1000, 2000, 5000).forEach { preset ->
+                            OutlinedButton(
+                                onClick = { dailyText = preset.toString() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("$currency$preset", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -1362,12 +1676,17 @@ private fun EditDailyBudgetDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val value = budgetText.trim().toDoubleOrNull() ?: currentBudget
-                    if (value > 0.0) onSave(value, currency)
+                    if (editingMonthly) {
+                        val value = monthlyText.trim().toDoubleOrNull() ?: currentMonthlyBudget
+                        if (value > 0.0) onSaveMonthly(value, currency)
+                    } else {
+                        val value = dailyText.trim().toDoubleOrNull() ?: currentDailyBudget
+                        if (value > 0.0) onSaveDaily(value, currency)
+                    }
                 },
                 modifier = Modifier.testTag("save_daily_budget_button")
             ) {
-                Text("Save Limit")
+                Text(if (editingMonthly) "Save Monthly Limit" else "Save Daily Limit")
             }
         },
         dismissButton = {

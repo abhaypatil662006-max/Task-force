@@ -21,6 +21,9 @@ interface ExpenseDao {
     @Query("SELECT * FROM daily_expenses WHERE dayKey = :dayKey ORDER BY createdAtMillis DESC")
     suspend fun getExpensesForDayOnce(dayKey: String): List<ExpenseEntryEntity>
 
+    @Query("SELECT * FROM daily_expenses ORDER BY createdAtMillis DESC LIMIT :limit")
+    suspend fun getRecentExpensesOnce(limit: Int = 500): List<ExpenseEntryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpense(entry: ExpenseEntryEntity): Long
 

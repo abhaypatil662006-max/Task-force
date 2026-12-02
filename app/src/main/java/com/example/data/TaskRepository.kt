@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.example.budget.ParsedTransaction
 import com.example.budget.TransactionMessageParser
+import com.example.budget.UpiHistoryImporter
+import com.example.budget.UpiStatementParseOutcome
 import com.example.livealert.LivePinService
 import com.example.livealert.ReminderAlarmScheduler
 import com.example.widget.LiveCapsuleWidgetProvider
@@ -142,6 +144,11 @@ class TaskRepository(
         syncLiveNotificationBar()
     }
 
+    suspend fun updateTaskPriority(taskId: Long, priority: TaskPriority) {
+        taskDao.updateTaskPriority(taskId, priority)
+        syncLiveNotificationBar()
+    }
+
     suspend fun focusTaskInLiveCapsule(taskId: Long) {
         taskDao.setLivePinned(taskId, true)
         settingsStore.setActiveFocusTaskId(taskId)
@@ -245,6 +252,10 @@ class TaskRepository(
 
     suspend fun setGlossIntensity(intensity: GlossIntensity) {
         settingsStore.setGlossIntensity(intensity)
+    }
+
+    suspend fun setCardTranslucency(translucency: Float) {
+        settingsStore.setCardTranslucency(translucency)
     }
 
     suspend fun setCardRoundness(roundness: CardRoundness) {
@@ -445,25 +456,42 @@ class TaskRepository(
         return importTransactionMessages(rawMessage).logged.firstOrNull()
     }
 
+    suspend fun parseUpiStatementUri(uri: Uri): UpiStatementParseOutcome = withContext(Dispatchers.IO) {
+        UpiHistoryImporter.parseFromUri(context, uri)
+    }
+
+    fun parseUpiHistoryText(rawBlock: String): List<ParsedTransaction> {
+        return UpiHistoryImporter.parseTextOrCsv(rawBlock)
+    }
+
     suspend fun importTransactionMessages(rawBlock: String): TransactionImportResult {
-        val parsedList = TransactionMessageParser.parseMultipleDebitTransactions(rawBlock)
+        val parsedList = UpiHistoryImporter.parseTextOrCsv(rawBlock)
+        return importParsedTransactions(parsedList)
+    }
+
+    suspend fun importParsedTransactions(parsedList: List<ParsedTransaction>): TransactionImportResult {
         if (parsedList.isEmpty()) {
             return TransactionImportResult(logged = emptyList(), skippedDuplicates = 0)
         }
 
         val now = System.currentTimeMillis()
-        val todayKey = todayDayKey(now)
-        val existingToday = expenseDao.getExpensesForDayOnce(todayKey).toMutableList()
+        val existingRecent = expenseDao.getRecentExpensesOnce(500).toMutableList()
         val newlyLogged = mutableListOf<ParsedTransaction>()
         var skippedDuplicates = 0
 
         for (txn in parsedList) {
-            val isDuplicate = existingToday.any { existing ->
-                val sameRef = !txn.referenceId.isNullOrBlank() &&
-                    existing.note.contains(txn.referenceId, ignoreCase = true)
-                val sameAmountAndMerchant = kotlin.math.abs(existing.amount - txn.amount) < 0.01 &&
+            val targetDayKey = txn.dayKey ?: todayDayKey(now)
+            val targetTimeMillis = txn.occurredAtMillis ?: now
+            val refSuffix = txn.referenceId?.takeLast(6)
+
+            val isDuplicate = existingRecent.any { existing ->
+                val sameRef = !refSuffix.isNullOrBlank() &&
+                    existing.note.contains(refSuffix, ignoreCase = true) &&
+                    kotlin.math.abs(existing.amount - txn.amount) < 0.01
+                val sameAmountAndMerchant = existing.dayKey == targetDayKey &&
+                    kotlin.math.abs(existing.amount - txn.amount) < 0.01 &&
                     existing.title.equals(txn.merchant, ignoreCase = true) &&
-                    kotlin.math.abs(now - existing.createdAtMillis) <= 300_000L
+                    (txn.occurredAtMillis != null || kotlin.math.abs(now - existing.createdAtMillis) <= 300_000L)
                 sameRef || sameAmountAndMerchant
             }
 
@@ -474,8 +502,8 @@ class TaskRepository(
 
             val note = buildString {
                 append("Auto (${txn.sourceLabel})")
-                if (!txn.referenceId.isNullOrBlank()) {
-                    append(" #${txn.referenceId.takeLast(6)}")
+                if (!refSuffix.isNullOrBlank()) {
+                    append(" #$refSuffix")
                 }
             }
             val entry = ExpenseEntryEntity(
@@ -483,11 +511,11 @@ class TaskRepository(
                 amount = txn.amount,
                 category = txn.category,
                 note = note,
-                dayKey = todayKey,
-                createdAtMillis = now
+                dayKey = targetDayKey,
+                createdAtMillis = targetTimeMillis
             )
             expenseDao.insertExpense(entry)
-            existingToday.add(0, entry)
+            existingRecent.add(0, entry)
             newlyLogged += txn
         }
 

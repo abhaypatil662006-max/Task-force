@@ -196,3 +196,15 @@ fun strictOverspendWarning(summary: DailySpendSummary): String {
     return messages[idx]
 }
 
+fun strictMonthlyOverspendHeadline(summary: MonthlySpendSummary): String {
+    val over = formatMoney(abs(summary.remainingThisMonth), summary.currencySymbol)
+    return "OVER MONTHLY LIMIT BY $over"
+}
+
+fun strictMonthlyOverspendWarning(summary: MonthlySpendSummary): String {
+    val over = formatMoney(abs(summary.remainingThisMonth), summary.currencySymbol)
+    val spent = formatMoney(summary.spentThisMonth, summary.currencySymbol)
+    val limit = formatMoney(summary.effectiveMonthlyBudget, summary.currencySymbol)
+    return "You passed your ${summary.monthLabel} limit of $limit by $over ($spent spent so far). Pause non-essential spending for the rest of the month."
+}
+

@@ -40,25 +40,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -71,6 +79,7 @@ import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -108,11 +117,13 @@ import com.example.data.TaskWithSubTasks
 import com.example.livealert.LiveDiagnostics
 import com.example.ui.LivePinUiState
 import com.example.ui.TaskFilter
+import com.example.ui.TaskSortMode
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.components.MonthlyBudgetDashboardCard
 import com.example.ui.components.ReminderTaskCard
 import com.example.ui.components.springPressScale
 import com.example.ui.theme.ElectricAmber
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalLivePinStyle
 import com.example.ui.theme.MintPulse
 import com.example.ui.theme.SignalCrimson
@@ -130,6 +141,8 @@ import kotlinx.coroutines.launch
 fun LiveTasksScreen(
     uiState: LivePinUiState,
     onSelectFilter: (TaskFilter) -> Unit,
+    onSelectSortMode: (TaskSortMode) -> Unit,
+    onUpdateTaskPriority: (Long, TaskPriority) -> Unit,
     onQuickAddTask: (title: String, pinLive: Boolean, dueAtMillis: Long?, priority: TaskPriority) -> Unit,
     onCreateNew: () -> Unit,
     onOpenTask: (TaskWithSubTasks) -> Unit,
@@ -141,6 +154,7 @@ fun LiveTasksScreen(
     onSnoozeTask: (Long) -> Unit,
     onToggleSubTask: (Long, Boolean) -> Unit,
     onOpenMoneyTab: () -> Unit,
+    onOpenUpiImport: () -> Unit,
     onQuickLogExpense: (Double, String) -> Unit,
     onUpdateMonthlyBudget: (Double) -> Unit,
     onOpenBackdropPicker: () -> Unit,
@@ -159,6 +173,7 @@ fun LiveTasksScreen(
     var quickPriority by rememberSaveable { mutableStateOf(TaskPriority.MEDIUM) }
     var quickAddMinimized by rememberSaveable { mutableStateOf(false) }
     var monthlyBudgetMinimized by rememberSaveable { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
 
     var showQuickDatePicker by remember { mutableStateOf(false) }
     var showQuickTimePicker by remember { mutableStateOf(false) }
@@ -200,72 +215,7 @@ fun LiveTasksScreen(
         label = "quick_pin_rot"
     )
 
-    val context = LocalContext.current
-
     Column(modifier = modifier.fillMaxSize()) {
-        // One-tap prompt to activate the system-wide Home Screen / Background Floating Live Capsule
-        val needsOverlay = uiState.capabilities?.overlayPermissionGranted == false
-        AnimatedVisibility(
-            visible = needsOverlay,
-            enter = fadeIn(tween(200)) + expandVertically(),
-            exit = fadeOut(tween(180)) + shrinkVertically()
-        ) {
-            GlossyGlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
-                accentGlow = style.accentBright.copy(alpha = 0.72f),
-                borderWidth = 1.2.dp,
-                elevation = 8.dp,
-                onClick = { LiveDiagnostics.openOverlayPermissionSettings(context) }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PictureInPictureAlt,
-                        contentDescription = null,
-                        tint = style.accentBright,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Float Live Capsule on Phone Screen",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Enable overlay permission so the camera pill stays live on your Home Screen & other apps.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Button(
-                        onClick = { LiveDiagnostics.openOverlayPermissionSettings(context) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = style.accentPrimary,
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(38.dp)
-                            .testTag("home_enable_floating_capsule_button")
-                    ) {
-                        Text(
-                            text = "Enable",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            }
-        }
-
         // Glossy Quick-Add Composer (Collapsible to 1-line bar)
         GlossyGlassCard(
             modifier = Modifier
@@ -634,7 +584,7 @@ fun LiveTasksScreen(
                 )
             }
 
-            // Filter Bar + Quick Customize Shortcut
+            // Filter Bar + Visual Sort Selector + Quick Customize Shortcut
             item(key = "filter_bar") {
                 Row(
                     modifier = Modifier
@@ -643,6 +593,81 @@ fun LiveTasksScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Visual Sort Selector Chip + Dropdown
+                    Box {
+                        FilterChip(
+                            selected = uiState.selectedSortMode == TaskSortMode.PRIORITY,
+                            onClick = { showSortMenu = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = stringResource(R.string.cd_sort_tasks),
+                                    tint = if (uiState.selectedSortMode == TaskSortMode.PRIORITY) {
+                                        SignalCrimsonBright
+                                    } else {
+                                        style.accentBright
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "Sort: ${uiState.selectedSortMode.label}",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SignalCrimsonBright.copy(alpha = 0.16f),
+                                selectedLabelColor = SignalCrimsonBright
+                            ),
+                            border = if (uiState.selectedSortMode == TaskSortMode.PRIORITY) {
+                                BorderStroke(1.dp, SignalCrimsonBright.copy(alpha = 0.45f))
+                            } else {
+                                FilterChipDefaults.filterChipBorder(enabled = true, selected = false)
+                            },
+                            modifier = Modifier.testTag("task_sort_mode_chip")
+                        )
+
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false }
+                        ) {
+                            TaskSortMode.entries.forEach { mode ->
+                                val isSelected = uiState.selectedSortMode == mode
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = when (mode) {
+                                                TaskSortMode.PRIORITY -> "Priority (High → Low)"
+                                                TaskSortMode.PINNED_FIRST -> "Live Pinned First"
+                                                TaskSortMode.DUE_SOON -> "Due Soonest"
+                                            },
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = style.accentBright,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        if (style.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        onSelectSortMode(mode)
+                                        showSortMenu = false
+                                    },
+                                    modifier = Modifier.testTag("sort_mode_option_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
                     FilterChip(
                         selected = uiState.selectedFilter == TaskFilter.ALL_ACTIVE,
                         onClick = { onSelectFilter(TaskFilter.ALL_ACTIVE) },
@@ -654,6 +679,33 @@ fun LiveTasksScreen(
                             selectedLabelColor = style.accentBright
                         ),
                         modifier = Modifier.testTag("filter_all_chip")
+                    )
+
+                    FilterChip(
+                        selected = uiState.selectedFilter == TaskFilter.HIGH_PRIORITY,
+                        onClick = { onSelectFilter(TaskFilter.HIGH_PRIORITY) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardDoubleArrowUp,
+                                contentDescription = null,
+                                tint = SignalCrimsonBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text("High (${uiState.highPriorityCount})")
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = SignalCrimsonBright.copy(alpha = 0.20f),
+                            selectedLabelColor = SignalCrimsonBright,
+                            selectedLeadingIconColor = SignalCrimsonBright
+                        ),
+                        border = if (uiState.selectedFilter == TaskFilter.HIGH_PRIORITY) {
+                            BorderStroke(1.dp, SignalCrimsonBright.copy(alpha = 0.50f))
+                        } else {
+                            FilterChipDefaults.filterChipBorder(enabled = true, selected = false)
+                        },
+                        modifier = Modifier.testTag("filter_high_priority_chip")
                     )
 
                     FilterChip(
@@ -725,6 +777,21 @@ fun LiveTasksScreen(
 
                     FilterChip(
                         selected = false,
+                        onClick = onOpenUpiImport,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.UploadFile,
+                                contentDescription = null,
+                                tint = MintPulse,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = { Text("UPI History") },
+                        modifier = Modifier.testTag("home_open_upi_import_chip")
+                    )
+
+                    FilterChip(
+                        selected = false,
                         onClick = onOpenBackdropPicker,
                         leadingIcon = {
                             Icon(
@@ -734,7 +801,7 @@ fun LiveTasksScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                         },
-                        label = { Text("Background") },
+                        label = { Text("Glass & BG") },
                         modifier = Modifier.testTag("quick_open_backdrop_chip")
                     )
 
@@ -823,66 +890,156 @@ fun LiveTasksScreen(
                 }
             } else {
                 item(key = "tasks_swipe_hint") {
-                    Text(
-                        text = stringResource(R.string.swipe_hint_tasks),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp)
-                            .testTag("tasks_swipe_hint_label")
-                    )
-                }
-                items(tasks, key = { it.task.id }) { item ->
-                    val isExiting = exitingTaskIds.contains(item.task.id)
-                    var entered by remember(item.task.id) { mutableStateOf(false) }
-
-                    LaunchedEffect(item.task.id) {
-                        entered = true
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.swipe_hint_tasks),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.testTag("tasks_swipe_hint_label")
+                        )
+                        Text(
+                            text = "Tap badge for priority",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        )
                     }
+                }
 
-                    AnimatedVisibility(
-                        visible = entered && !isExiting,
-                        enter = fadeIn(animationSpec = tween(220)) +
-                            slideInVertically(
-                                initialOffsetY = { -it / 4 },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
+                val showPriorityGroups = uiState.selectedSortMode == TaskSortMode.PRIORITY &&
+                    uiState.selectedFilter != TaskFilter.HIGH_PRIORITY
+
+                if (showPriorityGroups) {
+                    val groupedOrder = listOf(TaskPriority.HIGH, TaskPriority.MEDIUM, TaskPriority.LOW)
+                    groupedOrder.forEach { priorityLevel ->
+                        val groupItems = tasks.filter { it.task.priority == priorityLevel }
+                        if (groupItems.isNotEmpty()) {
+                            item(key = "priority_header_${priorityLevel.name}") {
+                                PriorityGroupHeader(
+                                    priority = priorityLevel,
+                                    count = groupItems.size,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(200),
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
                                 )
-                            ) +
-                            expandVertically(
-                                animationSpec = spring(
+                            }
+                            items(groupItems, key = { it.task.id }) { item ->
+                                val isExiting = exitingTaskIds.contains(item.task.id)
+                                var entered by remember(item.task.id) { mutableStateOf(false) }
+
+                                LaunchedEffect(item.task.id) {
+                                    entered = true
+                                }
+
+                                AnimatedVisibility(
+                                    visible = entered && !isExiting,
+                                    enter = fadeIn(animationSpec = tween(220)) +
+                                        slideInVertically(
+                                            initialOffsetY = { -it / 4 },
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        ) +
+                                        expandVertically(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        ),
+                                    exit = fadeOut(animationSpec = tween(190)) +
+                                        slideOutHorizontally(
+                                            targetOffsetX = { it / 2 },
+                                            animationSpec = tween(220)
+                                        ) +
+                                        shrinkVertically(animationSpec = tween(220)),
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(220),
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        ),
+                                        fadeOutSpec = tween(190)
+                                    )
+                                ) {
+                                    ReminderTaskCard(
+                                        item = item,
+                                        isFocusedInCapsule = item.task.id == focusId && item.task.isLivePinned,
+                                        nowMillis = uiState.nowMillis,
+                                        onClick = { onOpenTask(item) },
+                                        onComplete = { completeWithExitAnimation(item.task.id) },
+                                        onDelete = { onDeleteTask(item.task.id) },
+                                        onTogglePin = { pin -> onTogglePin(item.task.id, pin) },
+                                        onFocusInCapsule = { onFocusInCapsule(item.task.id) },
+                                        onToggleSubTask = onToggleSubTask,
+                                        onCyclePriority = { next -> onUpdateTaskPriority(item.task.id, next) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(tasks, key = { it.task.id }) { item ->
+                        val isExiting = exitingTaskIds.contains(item.task.id)
+                        var entered by remember(item.task.id) { mutableStateOf(false) }
+
+                        LaunchedEffect(item.task.id) {
+                            entered = true
+                        }
+
+                        AnimatedVisibility(
+                            visible = entered && !isExiting,
+                            enter = fadeIn(animationSpec = tween(220)) +
+                                slideInVertically(
+                                    initialOffsetY = { -it / 4 },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) +
+                                expandVertically(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
+                            exit = fadeOut(animationSpec = tween(190)) +
+                                slideOutHorizontally(
+                                    targetOffsetX = { it / 2 },
+                                    animationSpec = tween(220)
+                                ) +
+                                shrinkVertically(animationSpec = tween(220)),
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(220),
+                                placementSpec = spring(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
                                     stiffness = Spring.StiffnessMediumLow
-                                )
-                            ),
-                        exit = fadeOut(animationSpec = tween(190)) +
-                            slideOutHorizontally(
-                                targetOffsetX = { it / 2 },
-                                animationSpec = tween(220)
-                            ) +
-                            shrinkVertically(animationSpec = tween(220)),
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = tween(220),
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            fadeOutSpec = tween(190)
-                        )
-                    ) {
-                        ReminderTaskCard(
-                            item = item,
-                            isFocusedInCapsule = item.task.id == focusId && item.task.isLivePinned,
-                            nowMillis = uiState.nowMillis,
-                            onClick = { onOpenTask(item) },
-                            onComplete = { completeWithExitAnimation(item.task.id) },
-                            onDelete = { onDeleteTask(item.task.id) },
-                            onTogglePin = { pin -> onTogglePin(item.task.id, pin) },
-                            onFocusInCapsule = { onFocusInCapsule(item.task.id) },
-                            onToggleSubTask = onToggleSubTask
-                        )
+                                ),
+                                fadeOutSpec = tween(190)
+                            )
+                        ) {
+                            ReminderTaskCard(
+                                item = item,
+                                isFocusedInCapsule = item.task.id == focusId && item.task.isLivePinned,
+                                nowMillis = uiState.nowMillis,
+                                onClick = { onOpenTask(item) },
+                                onComplete = { completeWithExitAnimation(item.task.id) },
+                                onDelete = { onDeleteTask(item.task.id) },
+                                onTogglePin = { pin -> onTogglePin(item.task.id, pin) },
+                                onFocusInCapsule = { onFocusInCapsule(item.task.id) },
+                                onToggleSubTask = onToggleSubTask,
+                                onCyclePriority = { next -> onUpdateTaskPriority(item.task.id, next) }
+                            )
+                        }
                     }
                 }
             }
@@ -962,6 +1119,79 @@ fun LiveTasksScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun PriorityGroupHeader(
+    priority: TaskPriority,
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val (accentColor, icon, titleRes) = when (priority) {
+        TaskPriority.HIGH -> Triple(
+            SignalCrimsonBright,
+            Icons.Rounded.KeyboardDoubleArrowUp,
+            R.string.priority_group_high
+        )
+        TaskPriority.MEDIUM -> Triple(
+            ElectricAmber,
+            Icons.Rounded.DragHandle,
+            R.string.priority_group_medium
+        )
+        TaskPriority.LOW -> Triple(
+            MintPulse,
+            Icons.Rounded.KeyboardArrowDown,
+            R.string.priority_group_low
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp, start = 2.dp, end = 2.dp)
+            .testTag("priority_group_header_${priority.name.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = accentColor.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.40f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = stringResource(titleRes),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+                Text(
+                    text = "• $count",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor.copy(alpha = 0.85f)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(accentColor.copy(alpha = 0.22f))
         )
     }
 }

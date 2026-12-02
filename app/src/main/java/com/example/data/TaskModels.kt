@@ -183,6 +183,7 @@ data class LivePinSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentPreset: AccentPreset = AccentPreset.CRIMSON,
     val glossIntensity: GlossIntensity = GlossIntensity.CRYSTAL,
+    val cardTranslucency: Float = 0.55f,
     val cardRoundness: CardRoundness = CardRoundness.SMOOTH,
     val cardDensity: CardDensity = CardDensity.COMFORTABLE,
     val auroraEnabled: Boolean = true,

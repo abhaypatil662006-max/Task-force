@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.budget.ParsedTransaction
 import com.example.budget.TransactionMessageParser
+import com.example.budget.UpiStatementParseOutcome
 import com.example.capsule.CapsuleAction
 import com.example.capsule.CapsuleSnapshot
 import com.example.capsule.LiveCapsuleRegistry
@@ -56,8 +57,15 @@ enum class AppTab {
 
 enum class TaskFilter {
     ALL_ACTIVE,
+    HIGH_PRIORITY,
     PINNED_LIVE,
     SCHEDULED
+}
+
+enum class TaskSortMode(val label: String) {
+    PRIORITY("Priority"),
+    PINNED_FIRST("Pinned"),
+    DUE_SOON("Due Soon")
 }
 
 data class LivePinUiState(
@@ -65,6 +73,7 @@ data class LivePinUiState(
     val completedTasks: List<TaskWithSubTasks> = emptyList(),
     val settings: LivePinSettings = LivePinSettings(),
     val selectedFilter: TaskFilter = TaskFilter.ALL_ACTIVE,
+    val selectedSortMode: TaskSortMode = TaskSortMode.PRIORITY,
     val nowMillis: Long = System.currentTimeMillis(),
     val capabilities: LiveCapabilitiesStatus? = null,
     val dailySpendSummary: DailySpendSummary = DailySpendSummary(),
@@ -75,15 +84,48 @@ data class LivePinUiState(
     val livePinnedTasks: List<TaskWithSubTasks>
         get() = activeTasks.filter { it.task.isLivePinned }
 
+    val highPriorityCount: Int
+        get() = activeTasks.count { it.task.priority == TaskPriority.HIGH }
+
+    val mediumPriorityCount: Int
+        get() = activeTasks.count { it.task.priority == TaskPriority.MEDIUM }
+
+    val lowPriorityCount: Int
+        get() = activeTasks.count { it.task.priority == TaskPriority.LOW }
+
     val focusTask: TaskWithSubTasks?
         get() = livePinnedTasks.firstOrNull { it.task.id == settings.activeFocusTaskId }
             ?: livePinnedTasks.firstOrNull()
 
     val filteredActiveTasks: List<TaskWithSubTasks>
-        get() = when (selectedFilter) {
-            TaskFilter.ALL_ACTIVE -> activeTasks
-            TaskFilter.PINNED_LIVE -> activeTasks.filter { it.task.isLivePinned }
-            TaskFilter.SCHEDULED -> activeTasks.filter { it.task.dueAtMillis != null }
+        get() {
+            val base = when (selectedFilter) {
+                TaskFilter.ALL_ACTIVE -> activeTasks
+                TaskFilter.HIGH_PRIORITY -> activeTasks.filter { it.task.priority == TaskPriority.HIGH }
+                TaskFilter.PINNED_LIVE -> activeTasks.filter { it.task.isLivePinned }
+                TaskFilter.SCHEDULED -> activeTasks.filter { it.task.dueAtMillis != null }
+            }
+            return when (selectedSortMode) {
+                TaskSortMode.PRIORITY -> base.sortedWith(
+                    compareByDescending<TaskWithSubTasks> { it.task.priority.weight }
+                        .thenByDescending { it.timeProgress(nowMillis)?.isOverdue == true }
+                        .thenByDescending { it.task.isLivePinned }
+                        .thenBy { it.task.dueAtMillis ?: Long.MAX_VALUE }
+                        .thenByDescending { it.task.createdAtMillis }
+                )
+                TaskSortMode.PINNED_FIRST -> base.sortedWith(
+                    compareByDescending<TaskWithSubTasks> { it.task.isLivePinned }
+                        .thenByDescending { it.task.priority.weight }
+                        .thenBy { it.task.dueAtMillis ?: Long.MAX_VALUE }
+                        .thenByDescending { it.task.createdAtMillis }
+                )
+                TaskSortMode.DUE_SOON -> base.sortedWith(
+                    compareBy<TaskWithSubTasks> { it.task.dueAtMillis ?: Long.MAX_VALUE }
+                        .thenByDescending { it.task.priority.weight }
+                        .thenByDescending { it.task.isLivePinned }
+                        .thenByDescending { it.task.createdAtMillis }
+                )
+            }
         }
 }
 
@@ -93,6 +135,10 @@ class LivePinViewModel(
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(TaskFilter.ALL_ACTIVE)
+    private val selectedSortMode = MutableStateFlow(TaskSortMode.PRIORITY)
+    private val filterAndSortFlow = combine(selectedFilter, selectedSortMode) { filter, sort ->
+        filter to sort
+    }
     private val capabilitiesFlow = MutableStateFlow<LiveCapabilitiesStatus?>(null)
     private var lastClipboardTextHash: Int? = null
 
@@ -113,7 +159,7 @@ class LivePinViewModel(
         repository.activeTasks,
         repository.completedTasks,
         repository.settings,
-        selectedFilter,
+        filterAndSortFlow,
         tickerFlow,
         capabilitiesFlow,
         repository.recentExpenses,
@@ -123,6 +169,8 @@ class LivePinViewModel(
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val settings = values[2] as LivePinSettings
+        @Suppress("UNCHECKED_CAST")
+        val (filter, sortMode) = values[3] as Pair<TaskFilter, TaskSortMode>
         val nowMillis = values[4] as Long
         @Suppress("UNCHECKED_CAST")
         val allExpenses = values[6] as List<ExpenseEntryEntity>
@@ -156,7 +204,8 @@ class LivePinViewModel(
             activeTasks = values[0] as List<TaskWithSubTasks>,
             completedTasks = values[1] as List<TaskWithSubTasks>,
             settings = settings,
-            selectedFilter = values[3] as TaskFilter,
+            selectedFilter = filter,
+            selectedSortMode = sortMode,
             nowMillis = nowMillis,
             capabilities = values[5] as LiveCapabilitiesStatus?,
             dailySpendSummary = spendSummary,
@@ -270,6 +319,14 @@ class LivePinViewModel(
 
     fun selectFilter(filter: TaskFilter) {
         selectedFilter.value = filter
+    }
+
+    fun selectSortMode(mode: TaskSortMode) {
+        selectedSortMode.value = mode
+    }
+
+    fun updateTaskPriority(taskId: Long, priority: TaskPriority) {
+        viewModelScope.launch { repository.updateTaskPriority(taskId, priority) }
     }
 
     fun saveTask(
@@ -402,6 +459,10 @@ class LivePinViewModel(
         viewModelScope.launch { repository.setGlossIntensity(intensity) }
     }
 
+    fun setCardTranslucency(translucency: Float) {
+        viewModelScope.launch { repository.setCardTranslucency(translucency) }
+    }
+
     fun setCardRoundness(roundness: com.example.data.CardRoundness) {
         viewModelScope.launch { repository.setCardRoundness(roundness) }
     }
@@ -520,6 +581,26 @@ class LivePinViewModel(
     ) {
         viewModelScope.launch {
             val result = repository.importTransactionMessages(rawBlock)
+            onResult(result)
+        }
+    }
+
+    fun parseUpiStatementUri(
+        uri: Uri,
+        onResult: (UpiStatementParseOutcome) -> Unit
+    ) {
+        viewModelScope.launch {
+            val outcome = repository.parseUpiStatementUri(uri)
+            onResult(outcome)
+        }
+    }
+
+    fun importParsedTransactions(
+        transactions: List<ParsedTransaction>,
+        onResult: (TransactionImportResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = repository.importParsedTransactions(transactions)
             onResult(result)
         }
     }
