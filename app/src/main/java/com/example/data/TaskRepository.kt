@@ -24,6 +24,7 @@ class TaskRepository(
     private val taskDao: TaskDao,
     private val expenseDao: ExpenseDao,
     private val personDueDao: PersonDueDao,
+    private val merchantRuleDao: MerchantRuleDao,
     private val settingsStore: SettingsDataStore,
     private val alarmScheduler: ReminderAlarmScheduler
 ) {
@@ -33,6 +34,7 @@ class TaskRepository(
     val recentExpenses: Flow<List<ExpenseEntryEntity>> = expenseDao.observeRecentExpenses()
     val allExpenses: Flow<List<ExpenseEntryEntity>> = expenseDao.observeAllExpenses()
     val personDues: Flow<List<PersonDueEntity>> = personDueDao.observeAllPersonDues()
+    val merchantRules: Flow<List<MerchantRuleEntity>> = merchantRuleDao.observeAllRules()
     val settings: Flow<LivePinSettings> = settingsStore.settingsFlow
 
     fun observeExpensesForMonth(monthPrefix: String): Flow<List<ExpenseEntryEntity>> {
@@ -48,7 +50,8 @@ class TaskRepository(
         dueAtMillis: Long?,
         isLivePinned: Boolean,
         subTaskTitles: List<Pair<Long, Pair<String, Boolean>>>,
-        sourceApp: String = ""
+        sourceApp: String = "",
+        recurrence: TaskRecurrence = TaskRecurrence.NONE
     ): Long {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return -1L
@@ -70,7 +73,8 @@ class TaskRepository(
                 dueAtMillis = dueAtMillis,
                 isLivePinned = isLivePinned,
                 timerStartMillis = newTimerStart,
-                sourceApp = cleanSourceApp
+                sourceApp = cleanSourceApp,
+                recurrence = recurrence
             )
             taskDao.updateTask(updated)
             taskDao.deleteSubTasksForTask(existingId)
@@ -86,7 +90,8 @@ class TaskRepository(
                     isLivePinned = isLivePinned,
                     createdAtMillis = now,
                     timerStartMillis = now,
-                    sourceApp = cleanSourceApp
+                    sourceApp = cleanSourceApp,
+                    recurrence = recurrence
                 )
             )
         }
@@ -123,8 +128,10 @@ class TaskRepository(
     }
 
     suspend fun completeTask(taskId: Long) {
-        taskDao.markTaskCompleted(taskId)
-        alarmScheduler.cancelForTask(taskId)
+        val spawnedNextId = completeTaskAndSpawnNext(taskDao, alarmScheduler, taskId)
+        if (spawnedNextId != null) {
+            settingsStore.setActiveFocusTaskId(spawnedNextId)
+        }
         syncLiveNotificationBar()
     }
 
@@ -314,6 +321,7 @@ class TaskRepository(
                 paidTo = cleanPaidTo
             )
         )
+        learnMerchantRule(cleanPaidTo.ifEmpty { cleanTitle }, category)
         syncLiveNotificationBar()
     }
 
@@ -347,7 +355,40 @@ class TaskRepository(
             paidTo = cleanPaidTo
         )
         expenseDao.updateExpense(updated)
+        learnMerchantRule(cleanPaidTo.ifEmpty { cleanTitle }, category)
+        // Also remember mapping from the original merchant name if the user renamed it
+        val oldMerchant = existing.effectivePaidTo
+        if (oldMerchant.isNotBlank() && !oldMerchant.equals(cleanPaidTo, ignoreCase = true)) {
+            val oldKey = MerchantRuleMatcher.normalizeKey(oldMerchant)
+            if (oldKey.length >= 3) {
+                merchantRuleDao.upsertRule(
+                    MerchantRuleEntity(
+                        merchantKey = oldKey,
+                        displayName = cleanPaidTo.ifEmpty { cleanTitle },
+                        category = category,
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
         syncLiveNotificationBar()
+    }
+
+    private suspend fun learnMerchantRule(merchantName: String, category: ExpenseCategory) {
+        val clean = merchantName.trim()
+        if (clean.length < 2) return
+        val key = MerchantRuleMatcher.normalizeKey(clean)
+        if (key.length < 3) return
+        // Avoid learning generic category names like "Food", "Other", "Expense"
+        if (ExpenseCategory.entries.any { it.label.equals(clean, ignoreCase = true) }) return
+        merchantRuleDao.upsertRule(
+            MerchantRuleEntity(
+                merchantKey = key,
+                displayName = clean,
+                category = category,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
     }
 
     private fun buildDateMillisPreservingTime(
@@ -511,6 +552,11 @@ class TaskRepository(
         syncLiveNotificationBar()
     }
 
+    suspend fun setCategoryBudget(category: ExpenseCategory, amount: Double) {
+        settingsStore.setCategoryBudget(category, amount)
+        syncLiveNotificationBar()
+    }
+
     suspend fun setPinDailyBudgetLive(enabled: Boolean) {
         settingsStore.setPinDailyBudgetLive(enabled)
         syncLiveNotificationBar()
@@ -547,10 +593,20 @@ class TaskRepository(
 
         val now = System.currentTimeMillis()
         val existingRecent = expenseDao.getRecentExpensesOnce(2000).toMutableList()
+        val learnedRules = merchantRuleDao.getAllRulesOnce()
         val newlyLogged = mutableListOf<ParsedTransaction>()
         var skippedDuplicates = 0
 
-        for (txn in parsedList) {
+        for (rawTxn in parsedList) {
+            val matchedRule = MerchantRuleMatcher.findMatch(rawTxn.merchant, learnedRules)
+            val txn = if (matchedRule != null) {
+                rawTxn.copy(
+                    merchant = matchedRule.displayName,
+                    category = matchedRule.category
+                )
+            } else {
+                rawTxn
+            }
             val targetDayKey = txn.dayKey ?: todayDayKey(now)
             val targetTimeMillis = txn.occurredAtMillis ?: now
             val refSuffix = txn.referenceId?.takeLast(6)
@@ -561,7 +617,8 @@ class TaskRepository(
                     kotlin.math.abs(existing.amount - txn.amount) < 0.01
                 val sameAmountAndMerchant = existing.dayKey == targetDayKey &&
                     kotlin.math.abs(existing.amount - txn.amount) < 0.01 &&
-                    existing.title.equals(txn.merchant, ignoreCase = true) &&
+                    (existing.title.equals(txn.merchant, ignoreCase = true) ||
+                        existing.title.equals(rawTxn.merchant, ignoreCase = true)) &&
                     (
                         (txn.occurredAtMillis != null && kotlin.math.abs(existing.createdAtMillis - txn.occurredAtMillis) <= 60_000L) ||
                             (txn.occurredAtMillis == null && kotlin.math.abs(now - existing.createdAtMillis) <= 300_000L)
@@ -576,6 +633,9 @@ class TaskRepository(
 
             val note = buildString {
                 append("Auto (${txn.sourceLabel})")
+                if (matchedRule != null) {
+                    append(" • Smart Rule")
+                }
                 if (!refSuffix.isNullOrBlank()) {
                     append(" #$refSuffix")
                 }
@@ -626,6 +686,140 @@ class TaskRepository(
         }.getOrDefault(false)
     }
 
+    suspend fun exportBackupToUri(uri: Uri): BackupOperationResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val tasks = taskDao.getAllTasksWithSubTasksOnce()
+            val expenses = expenseDao.getAllExpensesOnce()
+            val dues = personDueDao.getAllPersonDuesOnce()
+            val rules = merchantRuleDao.getAllRulesOnce()
+            val currentSettings = settingsStore.getSettingsOnce()
+            val snapshot = OfflineBackupSnapshot(
+                tasks = tasks,
+                expenses = expenses,
+                personDues = dues,
+                merchantRules = rules,
+                dailyBudgetAmount = currentSettings.dailyBudgetAmount,
+                monthlyBudgetAmount = currentSettings.monthlyBudgetAmount,
+                currencySymbol = currentSettings.currencySymbol,
+                categoryBudgets = currentSettings.categoryBudgets
+            )
+            val json = OfflineBackupManager.encodeSnapshotToJson(snapshot)
+            val written = OfflineBackupManager.writeTextToUri(context, uri, json)
+            if (written) {
+                BackupOperationResult(
+                    success = true,
+                    summary = "Backed up ${tasks.size} tasks, ${expenses.size} expenses, ${dues.size} dues & ${rules.size} smart rules offline."
+                )
+            } else {
+                BackupOperationResult(false, "Could not write backup file.")
+            }
+        }.getOrElse {
+            BackupOperationResult(false, "Backup failed: ${it.message ?: "unknown error"}")
+        }
+    }
+
+    suspend fun restoreBackupFromUri(uri: Uri): BackupOperationResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = OfflineBackupManager.readTextFromUri(context, uri)
+                ?: return@withContext BackupOperationResult(false, "Could not read selected backup file.")
+            val snapshot = OfflineBackupManager.decodeSnapshotFromJson(raw)
+
+            val existingTasks = taskDao.getAllTasksWithSubTasksOnce()
+            var addedTasks = 0
+            for (item in snapshot.tasks) {
+                val duplicate = existingTasks.any {
+                    it.task.title.equals(item.task.title, ignoreCase = true) &&
+                        it.task.createdAtMillis == item.task.createdAtMillis
+                }
+                if (!duplicate) {
+                    val newTaskId = taskDao.insertTask(item.task.copy(id = 0L))
+                    if (item.subTasks.isNotEmpty()) {
+                        taskDao.insertSubTasks(
+                            item.subTasks.mapIndexed { idx, st ->
+                                st.copy(id = 0L, taskId = newTaskId, position = idx)
+                            }
+                        )
+                    }
+                    if (!item.task.isCompleted) {
+                        taskDao.getTaskById(newTaskId)?.let { alarmScheduler.scheduleForTask(it) }
+                    }
+                    addedTasks++
+                }
+            }
+
+            val existingExpenses = expenseDao.getAllExpensesOnce()
+            var addedExpenses = 0
+            for (exp in snapshot.expenses) {
+                val duplicate = existingExpenses.any {
+                    it.dayKey == exp.dayKey &&
+                        kotlin.math.abs(it.amount - exp.amount) < 0.01 &&
+                        it.createdAtMillis == exp.createdAtMillis &&
+                        it.title.equals(exp.title, ignoreCase = true)
+                }
+                if (!duplicate) {
+                    expenseDao.insertExpense(exp.copy(id = 0L))
+                    addedExpenses++
+                }
+            }
+
+            val existingDues = personDueDao.getAllPersonDuesOnce()
+            var addedDues = 0
+            for (due in snapshot.personDues) {
+                val duplicate = existingDues.any {
+                    it.personName.equals(due.personName, ignoreCase = true) &&
+                        it.createdAtMillis == due.createdAtMillis
+                }
+                if (!duplicate) {
+                    personDueDao.insertPersonDue(due.copy(id = 0L))
+                    addedDues++
+                }
+            }
+
+            if (snapshot.merchantRules.isNotEmpty()) {
+                merchantRuleDao.upsertRules(snapshot.merchantRules)
+            }
+            if (snapshot.dailyBudgetAmount > 0.0) {
+                settingsStore.setDailyBudgetAmount(snapshot.dailyBudgetAmount)
+            }
+            if (snapshot.monthlyBudgetAmount > 0.0) {
+                settingsStore.setMonthlyBudgetAmount(snapshot.monthlyBudgetAmount)
+            }
+            if (snapshot.currencySymbol.isNotBlank()) {
+                settingsStore.setCurrencySymbol(snapshot.currencySymbol)
+            }
+            if (snapshot.categoryBudgets.isNotEmpty()) {
+                settingsStore.setCategoryBudgets(snapshot.categoryBudgets)
+            }
+
+            syncLiveNotificationBar()
+            BackupOperationResult(
+                success = true,
+                summary = "Restored $addedTasks tasks, $addedExpenses expenses, $addedDues dues & ${snapshot.merchantRules.size} rules."
+            )
+        }.getOrElse {
+            BackupOperationResult(false, "Invalid backup JSON: ${it.message ?: "parse error"}")
+        }
+    }
+
+    suspend fun exportExpensesCsvToUri(uri: Uri): BackupOperationResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val expenses = expenseDao.getAllExpensesOnce()
+            val currency = settingsStore.getSettingsOnce().currencySymbol
+            val csv = OfflineBackupManager.encodeExpensesToCsv(expenses, currency)
+            val written = OfflineBackupManager.writeTextToUri(context, uri, csv)
+            if (written) {
+                BackupOperationResult(
+                    success = true,
+                    summary = "Exported ${expenses.size} expenses to CSV spreadsheet."
+                )
+            } else {
+                BackupOperationResult(false, "Could not save CSV file.")
+            }
+        }.getOrElse {
+            BackupOperationResult(false, "CSV export failed: ${it.message ?: "unknown error"}")
+        }
+    }
+
     fun triggerTestLiveAlert() {
         LivePinService.requestSync(context, LivePinService.ACTION_TEST_LIVE_ALERT)
     }
@@ -633,5 +827,66 @@ class TaskRepository(
     fun syncLiveNotificationBar() {
         LiveCapsuleWidgetProvider.requestUpdateAll(context)
         LivePinService.requestSync(context, LivePinService.ACTION_SYNC)
+    }
+
+    companion object {
+        /**
+         * Marks [taskId] completed in history and, if it has a repeating [TaskRecurrence],
+         * automatically creates and schedules the next occurrence (preserving subtasks reset
+         * to unchecked, priority, category, source app, and live pin state).
+         * Returns the newly spawned task ID if recurring, otherwise null.
+         */
+        suspend fun completeTaskAndSpawnNext(
+            taskDao: TaskDao,
+            alarmScheduler: ReminderAlarmScheduler,
+            taskId: Long
+        ): Long? {
+            val snapshot = taskDao.getTaskWithSubTasksById(taskId)
+            val now = System.currentTimeMillis()
+            taskDao.markTaskCompleted(taskId, now)
+            alarmScheduler.cancelForTask(taskId)
+
+            val task = snapshot?.task ?: return null
+            if (task.recurrence == TaskRecurrence.NONE) return null
+
+            val baseDue = task.dueAtMillis ?: now
+            var nextDue = task.recurrence.nextDueMillis(baseDue)
+            // Ensure the next occurrence is strictly in the future if completing a long-overdue task
+            var guard = 0
+            while (nextDue <= now && guard < 366) {
+                nextDue = task.recurrence.nextDueMillis(nextDue)
+                guard++
+            }
+
+            val nextTask = ReminderTaskEntity(
+                title = task.title,
+                notes = task.notes,
+                category = task.category,
+                priority = task.priority,
+                dueAtMillis = nextDue,
+                isLivePinned = task.isLivePinned,
+                isCompleted = false,
+                completedAtMillis = null,
+                createdAtMillis = now,
+                timerStartMillis = now,
+                sourceApp = task.sourceApp,
+                recurrence = task.recurrence
+            )
+            val nextId = taskDao.insertTask(nextTask)
+            if (snapshot.orderedSubTasks.isNotEmpty()) {
+                taskDao.insertSubTasks(
+                    snapshot.orderedSubTasks.mapIndexed { idx, step ->
+                        SubTaskEntity(
+                            taskId = nextId,
+                            title = step.title,
+                            isDone = false,
+                            position = idx
+                        )
+                    }
+                )
+            }
+            taskDao.getTaskById(nextId)?.let { alarmScheduler.scheduleForTask(it) }
+            return nextId
+        }
     }
 }

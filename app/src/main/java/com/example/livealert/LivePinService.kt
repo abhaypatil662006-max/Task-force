@@ -188,8 +188,14 @@ class LivePinService : Service() {
 
             ACTION_COMPLETE_TASK -> {
                 if (taskId > 0L) {
-                    dao.markTaskCompleted(taskId)
-                    alarmScheduler.cancelForTask(taskId)
+                    val nextId = com.example.data.TaskRepository.completeTaskAndSpawnNext(
+                        taskDao = dao,
+                        alarmScheduler = alarmScheduler,
+                        taskId = taskId
+                    )
+                    if (nextId != null) {
+                        settingsStore.setActiveFocusTaskId(nextId)
+                    }
                     cancelIndividualNotification(taskId)
                 }
             }

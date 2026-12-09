@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TaskPriority
+import com.example.data.TaskRecurrence
 import com.example.data.TaskWithSubTasks
 import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.LocalLivePinStyle
@@ -361,6 +363,33 @@ fun ReminderTaskCard(
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
+                                }
+                            }
+                            if (task.recurrence != TaskRecurrence.NONE) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MintPulse.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.38f)),
+                                    modifier = Modifier.testTag("task_recurrence_badge_${task.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Repeat,
+                                            contentDescription = "Repeats ${task.recurrence.label}",
+                                            tint = MintPulse,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = task.recurrence.shortLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MintPulse,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                             // Distinct Priority Indicator Pill (High / Medium / Low) — tap to cycle priority

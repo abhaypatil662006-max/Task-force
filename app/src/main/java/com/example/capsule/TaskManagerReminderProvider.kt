@@ -48,8 +48,14 @@ class TaskManagerReminderProvider(
         when (action.actionId) {
             ACTION_COMPLETE -> {
                 if (taskId > 0L) {
-                    taskDao.markTaskCompleted(taskId)
-                    alarmScheduler.cancelForTask(taskId)
+                    val nextId = com.example.data.TaskRepository.completeTaskAndSpawnNext(
+                        taskDao = taskDao,
+                        alarmScheduler = alarmScheduler,
+                        taskId = taskId
+                    )
+                    if (nextId != null) {
+                        settingsStore.setActiveFocusTaskId(nextId)
+                    }
                 }
             }
 

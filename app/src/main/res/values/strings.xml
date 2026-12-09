@@ -10,7 +10,7 @@
 
     <!-- Notification Channels -->
     <string name="channel_live_capsule_name">Live Action Alerts</string>
-    <string name="channel_live_capsule_desc">Continuous pinned reminders promoted to OnePlus Live Alerts and Android 16/17 Live Updates until marked completed.</string>
+    <string name="channel_live_capsule_desc">Continuous pinned reminders promoted to Samsung Now Bar, OnePlus Live Alerts, and Android 16/17 Live Updates until marked completed.</string>
     <string name="channel_pinned_tasks_name">Pinned Task Reminders</string>
     <string name="channel_pinned_tasks_desc">Individual persistent notifications that remain locked in your status bar until marked completed.</string>
     <string name="channel_alarm_trigger_name">Due Reminder Pulse</string>
@@ -81,18 +81,18 @@
     <string name="swipe_hint_people">Swipe → settle  •  ← delete</string>
 
     <!-- Live Setup / Diagnostics -->
-    <string name="setup_title">Android 16 &amp; 17 Live Action</string>
-    <string name="setup_subtitle">Configure OnePlus OxygenOS Live Alerts, Android Live Updates promotion, and anti-dismiss swipe guard.</string>
+    <string name="setup_title">Live Alerts &amp; Now Bar</string>
+    <string name="setup_subtitle">Configure Samsung One UI Now Bar, OnePlus OxygenOS Live Alerts, Android 16/17 Live Updates, and anti-dismiss guard.</string>
     <string name="setup_perm_notifications">Notification Permission</string>
-    <string name="setup_perm_promoted">Android 16/17 Live Updates (Promoted)</string>
+    <string name="setup_perm_promoted">Samsung Now Bar &amp; Live Updates</string>
     <string name="setup_perm_exact_alarm">Exact Schedule Alarms</string>
-    <string name="setup_perm_battery">OnePlus Background Lock</string>
+    <string name="setup_perm_battery">Background Lock (Unrestricted)</string>
     <string name="setup_toggle_swipe_guard">Anti-Swipe Lock Guard</string>
     <string name="setup_toggle_swipe_guard_desc">Automatically re-pins the notification if accidentally swiped away before completion.</string>
     <string name="setup_toggle_individual">Separate Notification Per Task</string>
     <string name="setup_toggle_individual_desc">Show each pinned task as its own locked notification instead of one Live Alert capsule.</string>
     <string name="setup_toggle_chronometer">Live Countdown in Status Pill</string>
-    <string name="setup_toggle_chronometer_desc">Display ticking countdown time directly inside the OnePlus / Android 16+ status chip.</string>
+    <string name="setup_toggle_chronometer_desc">Display ticking countdown time directly inside Samsung Now Bar, OnePlus &amp; Android 16+ status pills.</string>
     <string name="setup_toggle_vibrate">Haptic Pulse on Trigger</string>
     <string name="setup_toggle_vibrate_desc">Vibrate briefly when a scheduled reminder enters Live Action.</string>
     <string name="setup_test_button">Test Live Alert Pill Now</string>
@@ -108,6 +108,11 @@
     <string name="monthly_budget_view_details">Details</string>
     <string name="cd_edit_monthly_budget">Edit monthly budget</string>
     <string name="cd_open_money_dashboard">Open daily money tracker</string>
+
+    <!-- Daily Productivity Dashboard -->
+    <string name="productivity_dashboard_title">Daily Productivity</string>
+    <string name="productivity_dashboard_subtitle">Completed vs. Active • Last 7 Days</string>
+    <string name="productivity_empty_chart_tip">Add or complete tasks to visualize your weekly productivity progress</string>
 
     <!-- Home Screen Live Capsule Widget -->
     <string name="widget_live_capsule_desc">Interactive Live Capsule showing active reminders, quick actions, and daily budget status on your Home Screen.</string>
@@ -162,4 +167,10 @@
     <string name="cd_delete_step">Remove checklist step</string>
     <string name="cd_add_step">Add checklist step</string>
     <string name="cd_open_settings">Open system settings</string>
+
+    <!-- Launcher Icon Long-Press App Shortcuts -->
+    <string name="shortcut_new_reminder_short">New Live Pin</string>
+    <string name="shortcut_new_reminder_long">Pin a new live reminder</string>
+    <string name="shortcut_log_money_short">Log Spend</string>
+    <string name="shortcut_log_money_long">Open Money &amp; log spend</string>
 </resources>

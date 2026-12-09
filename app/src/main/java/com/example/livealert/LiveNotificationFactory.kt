@@ -40,9 +40,10 @@ import kotlin.math.abs
 
 /**
  * Builds Android 16 & 17 Live Update promoted notifications (Notification.ProgressStyle +
- * requestPromotedOngoing + setShortCriticalText + live countdown chronometer + time-based progress)
- * and OnePlus OxygenOS Live Alert-compatible continuous notifications displaying the current list
- * of pending tasks until marked completed. Uses zero RemoteViews for Android 16/17 compliance.
+ * requestPromotedOngoing + setShortCriticalText + live countdown chronometer + time-based progress),
+ * Samsung One UI 7 & 8 Now Bar / Live Notifications metadata, and OnePlus OxygenOS Live Alert
+ * continuous notifications displaying pending tasks, budgets, and focus timers. Uses zero RemoteViews
+ * for full Android 16/17 & Samsung Now Bar compliance.
  */
 object LiveNotificationFactory {
 
@@ -50,6 +51,35 @@ object LiveNotificationFactory {
     private const val MINT_PULSE = 0xFF00D09C.toInt()
     private const val ELECTRIC_AMBER = 0xFFFFA726.toInt()
     private const val SLATE_TRACK = 0xFF3A3A48.toInt()
+
+    /**
+     * Builds the promoted Live Update & Samsung One UI 7/8 Now Bar ongoing-activity extras bundle.
+     * Harmlessly ignored on non-Samsung devices while allowing Samsung Galaxy status-bar chips
+     * and lock-screen Now Bar pills to render LivePin's title, subtitle, chip badge, and tint.
+     */
+    private fun buildLiveAlertExtras(
+        context: Context,
+        primaryInfo: String,
+        secondaryInfo: String,
+        chipText: String,
+        accentColorArgb: Int
+    ): Bundle = Bundle().apply {
+        putBoolean("android.requestPromotedOngoing", true)
+        putInt("android.ongoingActivityNoti.style", 1)
+        putString("android.ongoingActivityNoti.primaryInfo", primaryInfo.take(48))
+        putString("android.ongoingActivityNoti.secondaryInfo", secondaryInfo.take(72))
+        putString("android.ongoingActivityNoti.nowbarPrimaryInfo", primaryInfo.take(36))
+        putString("android.ongoingActivityNoti.nowbarSecondaryInfo", secondaryInfo.take(56))
+        putString("android.ongoingActivityNoti.chipExpandedText", chipText.take(10))
+        putInt("android.ongoingActivityNoti.chipBgColor", accentColorArgb)
+        putInt("android.ongoingActivityNoti.actionType", 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            putParcelable(
+                "android.ongoingActivityNoti.chipIcon",
+                Icon.createWithResource(context, R.drawable.ic_stat_livepin)
+            )
+        }
+    }
 
     fun buildLiveCapsuleNotification(
         context: Context,
@@ -184,6 +214,7 @@ object LiveNotificationFactory {
                 title = title,
                 subtitle = subtitle,
                 subHeader = subHeader,
+                chipText = chipText,
                 dueAt = dueAt,
                 hasFutureDue = hasFutureDue,
                 settings = settings,
@@ -329,7 +360,15 @@ object LiveNotificationFactory {
                 .addAction(add100Action)
                 .setFlag(Notification.FLAG_NO_CLEAR, true)
 
-            builder.addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+            builder.addExtras(
+                buildLiveAlertExtras(
+                    context = context,
+                    primaryInfo = title,
+                    secondaryInfo = subtitle,
+                    chipText = chipText,
+                    accentColorArgb = accent
+                )
+            )
             builder.build()
         } else {
             val compatInput = CompatRemoteInput.Builder(LivePinService.KEY_QUICK_EXPENSE_TEXT)
@@ -395,6 +434,15 @@ object LiveNotificationFactory {
                 builder.setStyle(inbox)
             }
 
+            builder.addExtras(
+                buildLiveAlertExtras(
+                    context = context,
+                    primaryInfo = title,
+                    secondaryInfo = subtitle,
+                    chipText = chipText,
+                    accentColorArgb = accent
+                )
+            )
             builder.build()
         }
 
@@ -456,9 +504,13 @@ object LiveNotificationFactory {
                 .setFlag(Notification.FLAG_NO_CLEAR, true)
 
             builder.addExtras(
-                Bundle().apply {
-                    putBoolean("android.requestPromotedOngoing", true)
-                }
+                buildLiveAlertExtras(
+                    context = context,
+                    primaryInfo = title,
+                    secondaryInfo = subtitle,
+                    chipText = "CLEAR",
+                    accentColorArgb = accent
+                )
             )
             builder.build()
         } else {
@@ -488,6 +540,15 @@ object LiveNotificationFactory {
                 .setContentIntent(openAppIntent)
                 .setDeleteIntent(dismissGuardIntent)
                 .addAction(quickPinAction)
+                .addExtras(
+                    buildLiveAlertExtras(
+                        context = context,
+                        primaryInfo = title,
+                        secondaryInfo = subtitle,
+                        chipText = "CLEAR",
+                        accentColorArgb = accent
+                    )
+                )
                 .build()
         }
 
@@ -658,11 +719,15 @@ object LiveNotificationFactory {
             .setStyle(progressStyle)
             .setFlag(Notification.FLAG_NO_CLEAR, true)
 
-        // Request Android 16/17 Live Update & OnePlus Live Alerts promoted ongoing pill
+        // Request Android 16/17 Live Update, Samsung Now Bar, and OnePlus Live Alerts promoted pill
         builder.addExtras(
-            Bundle().apply {
-                putBoolean("android.requestPromotedOngoing", true)
-            }
+            buildLiveAlertExtras(
+                context = context,
+                primaryInfo = title,
+                secondaryInfo = subtitle,
+                chipText = chipText,
+                accentColorArgb = accent
+            )
         )
 
         if (hasFutureDue && dueAt != null && settings.showChronometerInPill) {
@@ -819,6 +884,7 @@ object LiveNotificationFactory {
         title: String,
         subtitle: String,
         subHeader: String,
+        chipText: String,
         dueAt: Long?,
         hasFutureDue: Boolean,
         settings: LivePinSettings,
@@ -968,6 +1034,15 @@ object LiveNotificationFactory {
             inboxStyle.addLine(moneyLine)
         }
         builder.setStyle(inboxStyle)
+        builder.addExtras(
+            buildLiveAlertExtras(
+                context = context,
+                primaryInfo = title,
+                secondaryInfo = subtitle,
+                chipText = chipText,
+                accentColorArgb = accent
+            )
+        )
 
         return builder.build()
     }
@@ -1254,64 +1329,145 @@ object LiveNotificationFactory {
         val progress = item.progress
         val badgeText = item.badgeSymbol?.take(2)?.ifBlank { "LP" } ?: "LP"
 
-        val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_stat_livepin)
-            .setLargeIcon(createGlossyBadgeBitmap(item.accentColorArgb, badgeText))
-            .setContentTitle(item.title)
-            .setContentText(item.warningBanner ?: item.subtitle)
-            .setSubText("${item.tabLabel} • LivePin")
-            .setColor(item.accentColorArgb)
-            .setColorized(false)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .setOnlyAlertOnce(!alertNow)
-            .setSilent(!alertNow)
-            .setPriority(if (alertNow || item.isUrgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(openAppIntent)
+        val pct = ((progress?.fraction ?: 0f) * 100f).toInt().coerceIn(0, 100)
+        val chipText = item.collapsedStatText.take(7).ifBlank { item.tabLabel.take(6).uppercase() }
 
-        if (settings.swipeGuardEnabled) {
-            builder.setDeleteIntent(dismissGuardIntent)
-        }
+        val notification = if (Build.VERSION.SDK_INT >= 36) {
+            val segments = buildList {
+                if (pct > 0) add(Notification.ProgressStyle.Segment(pct).setColor(item.accentColorArgb))
+                if (100 - pct > 0) add(Notification.ProgressStyle.Segment(100 - pct).setColor(SLATE_TRACK))
+            }
+            val progressStyle = Notification.ProgressStyle()
+                .setStyledByProgress(false)
+                .setProgress(pct)
+                .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.ic_stat_livepin))
+                .setProgressSegments(segments)
 
-        if (progress != null) {
-            if (progress.isTicking && progress.endMillis != null && settings.showChronometerInPill) {
+            val builder = Notification.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_stat_livepin)
+                .setLargeIcon(createGlossyBadgeBitmap(item.accentColorArgb, badgeText))
+                .setContentTitle(item.title)
+                .setContentText(item.warningBanner ?: item.subtitle)
+                .setSubText("${item.tabLabel} • LivePin")
+                .setColor(item.accentColorArgb)
+                .setColorized(false)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(!alertNow)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(openAppIntent)
+                .setStyle(progressStyle)
+                .setFlag(Notification.FLAG_NO_CLEAR, true)
+
+            if (settings.swipeGuardEnabled) {
+                builder.setDeleteIntent(dismissGuardIntent)
+            }
+            if (progress != null && progress.isTicking && progress.endMillis != null && settings.showChronometerInPill) {
                 builder.setWhen(progress.endMillis)
-                builder.setShowWhen(true)
-                builder.setUsesChronometer(true)
-                builder.setChronometerCountDown(true)
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+            } else {
+                builder.setShowWhen(false)
+                builder.setShortCriticalText(chipText)
             }
-            builder.setProgress(100, (progress.fraction * 100f).toInt().coerceIn(0, 100), false)
-        }
-
-        val bigText = buildString {
-            append(item.subtitle)
-            if (!item.warningBanner.isNullOrBlank()) {
-                append("\n")
-                append(item.warningBanner)
-            }
-            if (item.queueItems.isNotEmpty()) {
-                append("\n")
-                append(item.queueItems.joinToString(" • ") { it.label })
-            }
-        }
-        builder.setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
-
-        item.primaryActions.take(3).forEachIndexed { idx, actionBtn ->
-            builder.addAction(
-                0,
-                actionBtn.label,
-                createProviderActionPendingIntent(
+            builder.addExtras(
+                buildLiveAlertExtras(
                     context = context,
-                    action = actionBtn.action,
-                    requestCode = 4300 + idx
+                    primaryInfo = item.title,
+                    secondaryInfo = item.warningBanner ?: item.subtitle,
+                    chipText = chipText,
+                    accentColorArgb = item.accentColorArgb
                 )
             )
+            item.primaryActions.take(3).forEachIndexed { idx, actionBtn ->
+                builder.addAction(
+                    Notification.Action.Builder(
+                        Icon.createWithResource(context, R.drawable.ic_stat_livepin),
+                        actionBtn.label,
+                        createProviderActionPendingIntent(
+                            context = context,
+                            action = actionBtn.action,
+                            requestCode = 4300 + idx
+                        )
+                    ).build()
+                )
+            }
+            builder.build()
+        } else {
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_stat_livepin)
+                .setLargeIcon(createGlossyBadgeBitmap(item.accentColorArgb, badgeText))
+                .setContentTitle(item.title)
+                .setContentText(item.warningBanner ?: item.subtitle)
+                .setSubText("${item.tabLabel} • LivePin")
+                .setColor(item.accentColorArgb)
+                .setColorized(false)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(!alertNow)
+                .setSilent(!alertNow)
+                .setPriority(if (alertNow || item.isUrgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setContentIntent(openAppIntent)
+
+            if (settings.swipeGuardEnabled) {
+                builder.setDeleteIntent(dismissGuardIntent)
+            }
+
+            if (progress != null) {
+                if (progress.isTicking && progress.endMillis != null && settings.showChronometerInPill) {
+                    builder.setWhen(progress.endMillis)
+                    builder.setShowWhen(true)
+                    builder.setUsesChronometer(true)
+                    builder.setChronometerCountDown(true)
+                }
+                builder.setProgress(100, pct, false)
+            }
+
+            val bigText = buildString {
+                append(item.subtitle)
+                if (!item.warningBanner.isNullOrBlank()) {
+                    append("\n")
+                    append(item.warningBanner)
+                }
+                if (item.queueItems.isNotEmpty()) {
+                    append("\n")
+                    append(item.queueItems.joinToString(" • ") { it.label })
+                }
+            }
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            builder.addExtras(
+                buildLiveAlertExtras(
+                    context = context,
+                    primaryInfo = item.title,
+                    secondaryInfo = item.warningBanner ?: item.subtitle,
+                    chipText = chipText,
+                    accentColorArgb = item.accentColorArgb
+                )
+            )
+
+            item.primaryActions.take(3).forEachIndexed { idx, actionBtn ->
+                builder.addAction(
+                    0,
+                    actionBtn.label,
+                    createProviderActionPendingIntent(
+                        context = context,
+                        action = actionBtn.action,
+                        requestCode = 4300 + idx
+                    )
+                )
+            }
+            builder.build()
         }
 
-        return builder.build()
+        notification.flags = notification.flags or
+            Notification.FLAG_ONGOING_EVENT or
+            Notification.FLAG_NO_CLEAR
+        return notification
     }
 
     private fun createProviderActionPendingIntent(

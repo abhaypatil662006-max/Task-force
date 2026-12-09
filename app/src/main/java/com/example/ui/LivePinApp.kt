@@ -78,9 +78,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.LivePinApplication
 import com.example.R
 import com.example.budget.UpiStatementParseOutcome
 import com.example.capsule.CapsuleNavigationTarget
+import com.example.capsule.CountdownTimerReminderProvider
 import com.example.data.ExpenseEntryEntity
 import com.example.data.TaskWithSubTasks
 import com.example.data.formatMoney
@@ -90,6 +92,7 @@ import com.example.ui.components.DynamicCameraCapsule
 import com.example.ui.components.ExpenseEditorSheet
 import android.net.Uri
 import com.example.ui.components.FloatingGlossNavBar
+import com.example.ui.components.FocusTimerSheet
 import com.example.ui.components.GlossNavItem
 import com.example.ui.components.PdfPasswordUnlockDialog
 import com.example.ui.components.TaskEditorSheet
@@ -155,6 +158,10 @@ private fun LivePinAppContent(
     var showExpenseEditor by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<ExpenseEntryEntity?>(null) }
     var addingExpenseDate by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var showFocusTimerSheet by remember { mutableStateOf(false) }
+
+    val app = remember(context) { context.applicationContext as LivePinApplication }
+    val timerState by app.countdownTimerProvider.timerState.collectAsStateWithLifecycle()
 
     val readClipboardText: () -> String? = {
         runCatching {
@@ -251,6 +258,48 @@ private fun LivePinAppContent(
                 }
             }
         }
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackupToUri(uri) { result ->
+                scope.launch { snackbarHostState.showSnackbar(result.summary) }
+            }
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.restoreBackupFromUri(uri) { result ->
+                scope.launch { snackbarHostState.showSnackbar(result.summary) }
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportExpensesCsvToUri(uri) { result ->
+                scope.launch { snackbarHostState.showSnackbar(result.summary) }
+            }
+        }
+    }
+
+    val launchExportJsonBackup: () -> Unit = {
+        val dateTag = com.example.data.todayDayKey()
+        exportBackupLauncher.launch("LivePin-Backup-$dateTag.json")
+    }
+    val launchRestoreJsonBackup: () -> Unit = {
+        restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+    }
+    val launchExportCsvLedger: () -> Unit = {
+        val dateTag = com.example.data.todayDayKey()
+        exportCsvLauncher.launch("LivePin-Expenses-$dateTag.csv")
     }
 
     val launchBackdropPhotoPicker: () -> Unit = {
@@ -724,7 +773,8 @@ private fun LivePinAppContent(
                                         },
                                         onOpenBackdropPicker = { showBackdropSheet = true },
                                         onOpenSetup = { currentTab = AppTab.SETUP },
-                                        onRequestNotificationPermission = requestNotificationPermission
+                                        onRequestNotificationPermission = requestNotificationPermission,
+                                        onOpenFocusTimer = { showFocusTimerSheet = true }
                                     )
 
                                     AppTab.MONEY -> DailyMoneyScreen(
@@ -894,6 +944,18 @@ private fun LivePinAppContent(
                                             scope.launch {
                                                 snackbarHostState.showSnackbar("Cleared settled entries")
                                             }
+                                        },
+                                        categoryBudgets = uiState.settings.categoryBudgets,
+                                        onSetCategoryBudget = { cat, cap ->
+                                            viewModel.setCategoryBudget(cat, cap)
+                                            scope.launch {
+                                                val msg = if (cap > 0.0) {
+                                                    "${cat.label} cap set to ${formatMoney(cap, uiState.dailySpendSummary.currencySymbol)}/mo"
+                                                } else {
+                                                    "${cat.label} monthly cap cleared"
+                                                }
+                                                snackbarHostState.showSnackbar(msg)
+                                            }
                                         }
                                     )
 
@@ -926,11 +988,13 @@ private fun LivePinAppContent(
                                                     viewModel.restoreExpense(snapshot)
                                                 }
                                             }
-                                        }
+                                        },
+                                        onExportCsvLedger = launchExportCsvLedger
                                     )
 
                                     AppTab.DONE -> DoneArchiveScreen(
                                         completedTasks = uiState.completedTasks,
+                                        weeklyProductivitySummary = uiState.weeklyProductivitySummary,
                                         onRestoreTaskLive = { id ->
                                             viewModel.restoreTask(id, pinLive = true)
                                             currentTab = AppTab.LIVE
@@ -997,9 +1061,12 @@ private fun LivePinAppContent(
                                         onTestLiveAlert = {
                                             viewModel.triggerTestLiveAlert()
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Live Alert pinned! Check your status bar pill.")
+                                                snackbarHostState.showSnackbar("Live Alert pinned! Check your status bar / Now Bar.")
                                             }
-                                        }
+                                        },
+                                        onExportJsonBackup = launchExportJsonBackup,
+                                        onRestoreJsonBackup = launchRestoreJsonBackup,
+                                        onExportCsvLedger = launchExportCsvLedger
                                     )
                                 }
                             }
@@ -1010,6 +1077,19 @@ private fun LivePinAppContent(
         }
     }
 
+    if (showFocusTimerSheet) {
+        FocusTimerSheet(
+            timerState = timerState,
+            nowMillis = uiState.nowMillis,
+            activeTasks = uiState.activeTasks,
+            onDispatchAction = viewModel::dispatchCapsuleAction,
+            onSelectTimerInCapsule = {
+                viewModel.selectCapsuleProvider(CountdownTimerReminderProvider.PROVIDER_ID)
+            },
+            onDismiss = { showFocusTimerSheet = false }
+        )
+    }
+
     if (showEditorSheet) {
         TaskEditorSheet(
             editingTask = editingTask,
@@ -1017,7 +1097,7 @@ private fun LivePinAppContent(
                 showEditorSheet = false
                 editingTask = null
             },
-            onSave = { existingId, title, notes, category, priority, dueAtMillis, isLivePinned, subTasks, sourceApp ->
+            onSave = { existingId, title, notes, category, priority, dueAtMillis, isLivePinned, subTasks, sourceApp, recurrence ->
                 viewModel.saveTask(
                     existingId = existingId,
                     title = title,
@@ -1027,7 +1107,8 @@ private fun LivePinAppContent(
                     dueAtMillis = dueAtMillis,
                     isLivePinned = isLivePinned,
                     subTasks = subTasks,
-                    sourceApp = sourceApp
+                    sourceApp = sourceApp,
+                    recurrence = recurrence
                 )
                 if (isLivePinned && uiState.capabilities?.notificationsGranted == false) {
                     requestNotificationPermission()

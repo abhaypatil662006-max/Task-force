@@ -32,13 +32,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TaskWithSubTasks
+import com.example.data.WeeklyProductivitySummary
 import com.example.ui.components.CompletedTaskCard
+import com.example.ui.components.DailyProductivityDashboardCard
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.theme.MintPulse
 
 @Composable
 fun DoneArchiveScreen(
     completedTasks: List<TaskWithSubTasks>,
+    weeklyProductivitySummary: WeeklyProductivitySummary,
     onRestoreTaskLive: (Long) -> Unit,
     onDeleteTask: (Long) -> Unit,
     onClearAllCompleted: () -> Unit,
@@ -94,6 +97,12 @@ fun DoneArchiveScreen(
                     }
                 }
             }
+        }
+
+        item(key = "done_weekly_productivity_dashboard") {
+            DailyProductivityDashboardCard(
+                summary = weeklyProductivitySummary
+            )
         }
 
         if (completedTasks.isEmpty()) {

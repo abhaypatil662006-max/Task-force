@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import java.util.Calendar
 
 enum class TaskPriority(val label: String, val weight: Int) {
     LOW("Low", 1),
@@ -21,6 +22,38 @@ enum class TaskCategory(val label: String) {
     ERRAND("Errand")
 }
 
+enum class TaskRecurrence(val label: String, val shortLabel: String) {
+    NONE("Once", ""),
+    DAILY("Daily", "Daily"),
+    WEEKDAYS("Weekdays", "Mon–Fri"),
+    WEEKLY("Weekly", "Weekly"),
+    MONTHLY("Monthly", "Monthly");
+
+    /**
+     * Computes the next occurrence timestamp after [baseMillis], preserving time-of-day.
+     * For [WEEKDAYS], Saturday/Sunday automatically advance to Monday.
+     */
+    fun nextDueMillis(baseMillis: Long): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = baseMillis }
+        when (this) {
+            NONE -> return baseMillis
+            DAILY -> cal.add(Calendar.DAY_OF_YEAR, 1)
+            WEEKDAYS -> {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                while (
+                    cal.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
+                    cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+                ) {
+                    cal.add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+            WEEKLY -> cal.add(Calendar.WEEK_OF_YEAR, 1)
+            MONTHLY -> cal.add(Calendar.MONTH, 1)
+        }
+        return cal.timeInMillis
+    }
+}
+
 @Entity(tableName = "reminder_tasks")
 data class ReminderTaskEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -34,7 +67,8 @@ data class ReminderTaskEntity(
     val completedAtMillis: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val timerStartMillis: Long = System.currentTimeMillis(),
-    val sourceApp: String = ""
+    val sourceApp: String = "",
+    val recurrence: TaskRecurrence = TaskRecurrence.NONE
 )
 
 @Entity(
@@ -198,5 +232,6 @@ data class LivePinSettings(
     val capsuleRightStyle: CapsuleRightStyle = CapsuleRightStyle.METRIC,
     val backdropStyle: AppBackdropStyle = AppBackdropStyle.AURORA,
     val customBackdropPath: String = "",
-    val customBackdropVersion: Long = 0L
+    val customBackdropVersion: Long = 0L,
+    val categoryBudgets: Map<ExpenseCategory, Double> = emptyMap()
 )

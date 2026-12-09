@@ -16,6 +16,7 @@ data class LiveCapabilitiesStatus(
     val sdkInt: Int,
     val isAndroid16OrHigher: Boolean,
     val isOnePlusDevice: Boolean,
+    val isSamsungDevice: Boolean = false,
     val manufacturerLabel: String,
     val notificationsGranted: Boolean,
     val promotedLiveUpdatesAllowed: Boolean,
@@ -36,6 +37,8 @@ object LiveDiagnostics {
         val brand = (Build.BRAND ?: "").trim()
         val isOnePlus = manufacturer.equals("OnePlus", ignoreCase = true) ||
             brand.equals("OnePlus", ignoreCase = true)
+        val isSamsung = manufacturer.equals("samsung", ignoreCase = true) ||
+            brand.equals("samsung", ignoreCase = true)
 
         val notificationsGranted = if (sdk >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -64,11 +67,18 @@ object LiveDiagnostics {
         val batteryUnrestricted = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
         val overlayPermissionGranted = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
+        val label = when {
+            isSamsung -> "Samsung Galaxy (One UI)"
+            isOnePlus -> "OnePlus (OxygenOS)"
+            else -> manufacturer
+        }
+
         return LiveCapabilitiesStatus(
             sdkInt = sdk,
             isAndroid16OrHigher = isAndroid16Plus,
             isOnePlusDevice = isOnePlus,
-            manufacturerLabel = if (isOnePlus) "OnePlus (OxygenOS)" else manufacturer,
+            isSamsungDevice = isSamsung,
+            manufacturerLabel = label,
             notificationsGranted = notificationsGranted,
             promotedLiveUpdatesAllowed = promotedAllowed,
             exactAlarmsAllowed = exactAlarmsAllowed,
@@ -96,10 +106,47 @@ object LiveDiagnostics {
                 }
             }
         }
+        val manufacturer = (Build.MANUFACTURER ?: "").trim()
+        val brand = (Build.BRAND ?: "").trim()
+        if (manufacturer.equals("samsung", ignoreCase = true) || brand.equals("samsung", ignoreCase = true)) {
+            openSamsungLiveNotificationsSettings(context)
+            return
+        }
         val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         }
         launchSafely(context, fallback)
+    }
+
+    /**
+     * Deep-links into Samsung One UI 7 / One UI 8 Now Bar & Live Notifications settings
+     * (Lock screen & AOD -> Now Bar -> Live notifications), falling back cleanly to
+     * Android 16 promoted notifications or app notification settings.
+     */
+    fun openSamsungLiveNotificationsSettings(context: Context) {
+        val samsungIntents = listOf(
+            Intent("com.samsung.android.settings.lockscreen.NowBarSettings"),
+            Intent("com.samsung.android.settings.action.NOW_BAR_SETTINGS"),
+            Intent().setClassName(
+                "com.android.settings",
+                "com.samsung.android.settings.lockscreen.NowBarSettings"
+            ),
+            Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            },
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        )
+        for (candidate in samsungIntents) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (candidate.resolveActivity(context.packageManager) != null) {
+                if (runCatching { context.startActivity(candidate) }.isSuccess) {
+                    return
+                }
+            }
+        }
+        openAppInfoSettings(context)
     }
 
     fun openNotificationChannelSettings(context: Context) {

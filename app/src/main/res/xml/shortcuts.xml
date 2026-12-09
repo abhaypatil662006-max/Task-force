@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_pin_reminder"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_reminder_short"
+        android:shortcutLongLabel="@string/shortcut_new_reminder_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.livepin.qvrkxm"
+            android:targetClass="com.example.MainActivity">
+            <extra
+                android:name="extra_open_quick_add_reminder"
+                android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_log_money"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_log_money_short"
+        android:shortcutLongLabel="@string/shortcut_log_money_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.livepin.qvrkxm"
+            android:targetClass="com.example.MainActivity">
+            <extra
+                android:name="extra_open_money_tab"
+                android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -49,6 +49,7 @@ class SettingsDataStore(private val context: Context) {
         val BACKDROP_STYLE = stringPreferencesKey("backdrop_style")
         val CUSTOM_BACKDROP_PATH = stringPreferencesKey("custom_backdrop_path")
         val CUSTOM_BACKDROP_VERSION = longPreferencesKey("custom_backdrop_version")
+        val CATEGORY_BUDGETS_RAW = stringPreferencesKey("category_budgets_raw")
     }
 
     val settingsFlow: Flow<LivePinSettings> = context.livePinDataStore.data.map { prefs ->
@@ -92,7 +93,8 @@ class SettingsDataStore(private val context: Context) {
                 AppBackdropStyle.entries.firstOrNull { it.name == name }
             } ?: AppBackdropStyle.AURORA,
             customBackdropPath = prefs[Keys.CUSTOM_BACKDROP_PATH] ?: "",
-            customBackdropVersion = prefs[Keys.CUSTOM_BACKDROP_VERSION] ?: 0L
+            customBackdropVersion = prefs[Keys.CUSTOM_BACKDROP_VERSION] ?: 0L,
+            categoryBudgets = parseCategoryBudgets(prefs[Keys.CATEGORY_BUDGETS_RAW].orEmpty())
         )
     }
 
@@ -204,4 +206,42 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.BACKDROP_STYLE] = AppBackdropStyle.CUSTOM_PHOTO.name
         }
     }
+
+    suspend fun setCategoryBudget(category: ExpenseCategory, amount: Double) {
+        context.livePinDataStore.edit { prefs ->
+            val current = parseCategoryBudgets(prefs[Keys.CATEGORY_BUDGETS_RAW].orEmpty()).toMutableMap()
+            if (amount <= 0.0) {
+                current.remove(category)
+            } else {
+                current[category] = amount
+            }
+            prefs[Keys.CATEGORY_BUDGETS_RAW] = serializeCategoryBudgets(current)
+        }
+    }
+
+    suspend fun setCategoryBudgets(budgets: Map<ExpenseCategory, Double>) {
+        context.livePinDataStore.edit { prefs ->
+            val cleaned = budgets.filterValues { it > 0.0 }
+            prefs[Keys.CATEGORY_BUDGETS_RAW] = serializeCategoryBudgets(cleaned)
+        }
+    }
+
+    private fun parseCategoryBudgets(raw: String): Map<ExpenseCategory, Double> {
+        if (raw.isBlank()) return emptyMap()
+        val result = linkedMapOf<ExpenseCategory, Double>()
+        raw.split(';').forEach { token ->
+            val parts = token.split('=')
+            if (parts.size == 2) {
+                val cat = ExpenseCategory.entries.firstOrNull { it.name == parts[0].trim() }
+                val value = parts[1].trim().toDoubleOrNull()
+                if (cat != null && value != null && value > 0.0) {
+                    result[cat] = value
+                }
+            }
+        }
+        return result
+    }
+
+    private fun serializeCategoryBudgets(map: Map<ExpenseCategory, Double>): String =
+        map.entries.joinToString(";") { (cat, value) -> "${cat.name}=$value" }
 }

@@ -12,6 +12,7 @@ import com.example.capsule.CapsuleAction
 import com.example.capsule.CapsuleSnapshot
 import com.example.capsule.LiveCapsuleRegistry
 import com.example.data.AppBackdropStyle
+import com.example.data.BackupOperationResult
 import com.example.data.CapsuleRightStyle
 import com.example.data.DailySpendSummary
 import com.example.data.DaySpendHistory
@@ -23,9 +24,12 @@ import com.example.data.PeopleDuesSummary
 import com.example.data.PersonDueEntity
 import com.example.data.TaskCategory
 import com.example.data.TaskPriority
+import com.example.data.TaskRecurrence
 import com.example.data.TaskRepository
 import com.example.data.TaskWithSubTasks
 import com.example.data.TransactionImportResult
+import com.example.data.WeeklyProductivityCalculator
+import com.example.data.WeeklyProductivitySummary
 import com.example.data.WeeklySpendBucket
 import com.example.data.currentMonthKey
 import com.example.data.formatMonthLabel
@@ -81,7 +85,8 @@ data class LivePinUiState(
     val monthlySpendSummary: MonthlySpendSummary = MonthlySpendSummary(),
     val allExpenses: List<ExpenseEntryEntity> = emptyList(),
     val peopleDuesSummary: PeopleDuesSummary = PeopleDuesSummary(),
-    val capsuleSnapshot: CapsuleSnapshot = CapsuleSnapshot()
+    val capsuleSnapshot: CapsuleSnapshot = CapsuleSnapshot(),
+    val weeklyProductivitySummary: WeeklyProductivitySummary = WeeklyProductivitySummary()
 ) {
     val livePinnedTasks: List<TaskWithSubTasks>
         get() = activeTasks.filter { it.task.isLivePinned }
@@ -202,9 +207,17 @@ class LivePinViewModel(
             entries = personDues
         )
         @Suppress("UNCHECKED_CAST")
+        val activeTasks = values[0] as List<TaskWithSubTasks>
+        @Suppress("UNCHECKED_CAST")
+        val completedTasks = values[1] as List<TaskWithSubTasks>
+        val productivitySummary = WeeklyProductivityCalculator.calculate(
+            activeTasks = activeTasks,
+            completedTasks = completedTasks,
+            nowMillis = nowMillis
+        )
         LivePinUiState(
-            activeTasks = values[0] as List<TaskWithSubTasks>,
-            completedTasks = values[1] as List<TaskWithSubTasks>,
+            activeTasks = activeTasks,
+            completedTasks = completedTasks,
             settings = settings,
             selectedFilter = filter,
             selectedSortMode = sortMode,
@@ -214,7 +227,8 @@ class LivePinViewModel(
             monthlySpendSummary = monthlySummary,
             allExpenses = allExpenses,
             peopleDuesSummary = peopleSummary,
-            capsuleSnapshot = capsuleSnapshot
+            capsuleSnapshot = capsuleSnapshot,
+            weeklyProductivitySummary = productivitySummary
         )
     }.stateIn(
         scope = viewModelScope,
@@ -341,7 +355,8 @@ class LivePinViewModel(
         dueAtMillis: Long?,
         isLivePinned: Boolean,
         subTasks: List<Pair<Long, Pair<String, Boolean>>>,
-        sourceApp: String = ""
+        sourceApp: String = "",
+        recurrence: TaskRecurrence = TaskRecurrence.NONE
     ) {
         viewModelScope.launch {
             repository.saveTask(
@@ -353,7 +368,8 @@ class LivePinViewModel(
                 dueAtMillis = dueAtMillis,
                 isLivePinned = isLivePinned,
                 subTaskTitles = subTasks,
-                sourceApp = sourceApp
+                sourceApp = sourceApp,
+                recurrence = recurrence
             )
         }
     }
@@ -600,6 +616,31 @@ class LivePinViewModel(
 
     fun setMonthlyBudget(amount: Double) {
         viewModelScope.launch { repository.setMonthlyBudget(amount) }
+    }
+
+    fun setCategoryBudget(category: ExpenseCategory, amount: Double) {
+        viewModelScope.launch { repository.setCategoryBudget(category, amount) }
+    }
+
+    fun exportBackupToUri(uri: Uri, onResult: (BackupOperationResult) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.exportBackupToUri(uri)
+            onResult(result)
+        }
+    }
+
+    fun restoreBackupFromUri(uri: Uri, onResult: (BackupOperationResult) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.restoreBackupFromUri(uri)
+            onResult(result)
+        }
+    }
+
+    fun exportExpensesCsvToUri(uri: Uri, onResult: (BackupOperationResult) -> Unit) {
+        viewModelScope.launch {
+            val result = repository.exportExpensesCsvToUri(uri)
+            onResult(result)
+        }
     }
 
     fun setPinDailyBudgetLive(enabled: Boolean) {

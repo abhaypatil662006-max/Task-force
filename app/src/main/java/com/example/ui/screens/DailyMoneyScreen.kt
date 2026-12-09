@@ -120,6 +120,7 @@ import com.example.data.strictMonthlyOverspendHeadline
 import com.example.data.strictMonthlyOverspendWarning
 import com.example.data.strictOverspendHeadline
 import com.example.data.strictOverspendWarning
+import com.example.ui.components.CategoryBreakdownCard
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.components.LiquidProgressBar
 import com.example.ui.components.PeopleDuesSection
@@ -161,6 +162,8 @@ fun DailyMoneyScreen(
     onSettlePersonDue: (id: Long) -> Unit,
     onDeletePersonDue: (id: Long) -> Unit,
     onClearSettledPersonDues: () -> Unit,
+    categoryBudgets: Map<ExpenseCategory, Double> = emptyMap(),
+    onSetCategoryBudget: (ExpenseCategory, Double) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val style = LocalLivePinStyle.current
@@ -824,6 +827,15 @@ fun DailyMoneyScreen(
                     }
                 }
             }
+        }
+
+        // 2B-2. MONTHLY CATEGORY BREAKDOWN DONUT & CATEGORY CAPS
+        item(key = "category_breakdown_section") {
+            CategoryBreakdownCard(
+                monthlySummary = monthlySummary,
+                categoryBudgets = categoryBudgets,
+                onSetCategoryBudget = onSetCategoryBudget
+            )
         }
 
         // 2C. PEOPLE & MONEY TO TAKE (Spent on people + Remaining to collect)

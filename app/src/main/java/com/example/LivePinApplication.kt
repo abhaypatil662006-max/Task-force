@@ -36,6 +36,7 @@ class LivePinApplication : Application() {
             taskDao = database.taskDao(),
             expenseDao = database.expenseDao(),
             personDueDao = database.personDueDao(),
+            merchantRuleDao = database.merchantRuleDao(),
             settingsStore = settingsStore,
             alarmScheduler = alarmScheduler
         )

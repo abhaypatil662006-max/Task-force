@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TaskCategory
 import com.example.data.TaskPriority
+import com.example.data.TaskRecurrence
 import com.example.data.TaskWithSubTasks
 import com.example.ui.theme.ElectricAmber
 import com.example.ui.theme.MintPulse
@@ -95,7 +97,8 @@ fun TaskEditorSheet(
         dueAtMillis: Long?,
         isLivePinned: Boolean,
         subTasks: List<Pair<Long, Pair<String, Boolean>>>,
-        sourceApp: String
+        sourceApp: String,
+        recurrence: TaskRecurrence
     ) -> Unit,
     onDelete: ((Long) -> Unit)? = null
 ) {
@@ -115,6 +118,9 @@ fun TaskEditorSheet(
     }
     var dueAtMillis by remember(editingTask) {
         mutableStateOf(editingTask?.task?.dueAtMillis)
+    }
+    var recurrence by remember(editingTask) {
+        mutableStateOf(editingTask?.task?.recurrence ?: TaskRecurrence.NONE)
     }
 
     val draftSteps = remember(editingTask) {
@@ -312,6 +318,56 @@ fun TaskEditorSheet(
                         label = { Text("Pick Date & Time") },
                         modifier = Modifier.testTag("schedule_custom_chip")
                     )
+                }
+
+                // Repeat Schedule (Recurring Tasks & Bill Reminders)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Repeat,
+                            contentDescription = null,
+                            tint = if (recurrence != TaskRecurrence.NONE) MintPulse else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Repeat / Bill Cycle",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (recurrence != TaskRecurrence.NONE) {
+                        Text(
+                            text = "Auto-renews ${recurrence.label.lowercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MintPulse
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TaskRecurrence.entries.forEach { option ->
+                        FilterChip(
+                            selected = recurrence == option,
+                            onClick = { recurrence = option },
+                            label = { Text(option.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MintPulse.copy(alpha = 0.2f),
+                                selectedLabelColor = MintPulse
+                            ),
+                            modifier = Modifier.testTag("editor_recurrence_${option.name.lowercase()}")
+                        )
+                    }
                 }
             }
 
@@ -511,7 +567,8 @@ fun TaskEditorSheet(
                             dueAtMillis,
                             isLivePinned,
                             draftSteps.map { it.id to (it.title to it.isDone) },
-                            sourceApp.trim()
+                            sourceApp.trim(),
+                            recurrence
                         )
                         onDismiss()
                     }

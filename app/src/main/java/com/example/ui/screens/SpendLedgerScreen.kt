@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
@@ -125,6 +126,7 @@ fun SpendLedgerScreen(
     onEditExpense: (ExpenseEntryEntity) -> Unit,
     onAddSpendForDate: (year: Int, month: Int, dayOfMonth: Int) -> Unit,
     onDeleteExpense: (Long) -> Unit,
+    onExportCsvLedger: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val style = LocalLivePinStyle.current
@@ -454,26 +456,49 @@ fun SpendLedgerScreen(
                             }
                         }
 
-                        OutlinedButton(
-                            onClick = { showSpecificDayPicker = true },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, style.accentBright.copy(alpha = 0.50f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .height(44.dp)
-                                .testTag("ledger_pick_day_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarMonth,
-                                contentDescription = "Pick particular day",
-                                tint = style.accentBright,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (selectedDayFilter != null) "Change Day" else "Pick Day",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = onExportCsvLedger,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.50f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .testTag("ledger_export_csv_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileDownload,
+                                    contentDescription = "Export CSV",
+                                    tint = MintPulse,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "CSV",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showSpecificDayPicker = true },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, style.accentBright.copy(alpha = 0.50f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .testTag("ledger_pick_day_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "Pick particular day",
+                                    tint = style.accentBright,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (selectedDayFilter != null) "Change Day" else "Pick Day",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }

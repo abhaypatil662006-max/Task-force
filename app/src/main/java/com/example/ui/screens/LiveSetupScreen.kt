@@ -27,13 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AppSettingsAlt
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tune
@@ -113,6 +116,9 @@ fun LiveSetupScreen(
     onSelectDefaultSnooze: (Int) -> Unit,
     onRequestPinHomeWidget: () -> Unit,
     onTestLiveAlert: () -> Unit,
+    onExportJsonBackup: () -> Unit = {},
+    onRestoreJsonBackup: () -> Unit = {},
+    onExportCsvLedger: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -522,10 +528,14 @@ fun LiveSetupScreen(
             }
         }
 
-        // 3. SYSTEM PERMISSIONS & ONEPLUS AUTO-LAUNCH READINESS CHECKLIST
+        // 3. SYSTEM PERMISSIONS & SAMSUNG / ONEPLUS LIVE ALERT READINESS CHECKLIST
         item {
             Text(
-                text = "SYSTEM & ONEPLUS READINESS",
+                text = when {
+                    capabilities?.isSamsungDevice == true -> "SAMSUNG ONE UI NOW BAR & LIVE ALERTS"
+                    capabilities?.isOnePlusDevice == true -> "ONEPLUS OXYGENOS LIVE ALERTS"
+                    else -> "SAMSUNG NOW BAR, ONEPLUS & ANDROID LIVE READINESS"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
@@ -537,7 +547,7 @@ fun LiveSetupScreen(
                 CapabilityRow(
                     icon = Icons.Rounded.NotificationsActive,
                     title = stringResource(R.string.setup_perm_notifications),
-                    description = "Required to post continuous pinned reminders to your status bar.",
+                    description = "Required to post continuous pinned reminders to your status bar & lock screen.",
                     isEnabled = capabilities?.notificationsGranted == true,
                     actionLabel = "Grant",
                     testTag = "perm_notifications_action",
@@ -556,22 +566,37 @@ fun LiveSetupScreen(
 
                 CapabilityRow(
                     icon = Icons.Rounded.Security,
-                    title = stringResource(R.string.setup_perm_promoted),
-                    description = if (capabilities?.isAndroid16OrHigher == true) {
-                        "Enables Android 16/17 ProgressStyle & OnePlus OxygenOS Live Alert capsule promotion."
+                    title = if (capabilities?.isSamsungDevice == true) {
+                        "Samsung Now Bar & Live Notifications"
                     } else {
-                        "Uses high-priority ongoing foreground pill on Android 14–15; auto-upgrades to Promoted Live Updates on Android 16 & 17."
+                        "Live Updates, Samsung Now Bar & OnePlus Alerts"
+                    },
+                    description = when {
+                        capabilities?.isSamsungDevice == true && capabilities.isAndroid16OrHigher ->
+                            "Enabled for One UI 8 Now Bar & Android 16 Promoted Live Updates. Turn on Live notifications for LivePin in Lock screen & AOD → Now Bar."
+                        capabilities?.isSamsungDevice == true ->
+                            "Includes Samsung One UI 7 Now Bar ongoing-activity metadata. Enable Live notifications for LivePin under Lock screen → Now Bar."
+                        capabilities?.isAndroid16OrHigher == true ->
+                            "Enables Android 16/17 ProgressStyle, Samsung Now Bar & OnePlus Live Alert capsule promotion."
+                        else ->
+                            "Uses ongoing foreground pill with Samsung Now Bar & OnePlus Live Alert metadata; auto-upgrades on Android 16+."
                     },
                     isEnabled = capabilities?.promotedLiveUpdatesAllowed == true,
-                    actionLabel = "Enable",
+                    actionLabel = if (capabilities?.isSamsungDevice == true) "Now Bar" else "Enable",
                     testTag = "perm_promoted_action",
-                    onAction = { LiveDiagnostics.openPromotedNotificationsSettings(context) }
+                    onAction = {
+                        if (capabilities?.isSamsungDevice == true) {
+                            LiveDiagnostics.openSamsungLiveNotificationsSettings(context)
+                        } else {
+                            LiveDiagnostics.openPromotedNotificationsSettings(context)
+                        }
+                    }
                 )
 
                 CapabilityRow(
                     icon = Icons.Rounded.Alarm,
                     title = stringResource(R.string.setup_perm_exact_alarm),
-                    description = "Ensures scheduled reminders enter Live Action at the exact minute.",
+                    description = "Ensures scheduled reminders & recurring bills enter Live Action at the exact minute.",
                     isEnabled = capabilities?.exactAlarmsAllowed == true,
                     actionLabel = "Allow",
                     testTag = "perm_exact_alarm_action",
@@ -581,23 +606,168 @@ fun LiveSetupScreen(
                 CapabilityRow(
                     icon = Icons.Rounded.BatteryChargingFull,
                     title = stringResource(R.string.setup_perm_battery),
-                    description = "Set LivePin to Unrestricted so OxygenOS never clears pinned notifications overnight.",
+                    description = if (capabilities?.isSamsungDevice == true) {
+                        "Set LivePin to Unrestricted and add it to 'Never auto sleeping apps' in One UI Battery settings."
+                    } else {
+                        "Set LivePin to Unrestricted so Samsung One UI / OxygenOS never clears pinned live pills overnight."
+                    },
                     isEnabled = capabilities?.batteryUnrestricted == true,
                     actionLabel = "Configure",
                     testTag = "perm_battery_action",
                     onAction = { LiveDiagnostics.openBatteryOptimizationSettings(context) }
                 )
 
-                // Direct App Info shortcut for OnePlus "Allow auto-launch" (from OnePlus LiveReminder Guide)
+                // Direct App Info shortcut for Samsung Never-Sleeping & OnePlus Auto-Launch
                 CapabilityRow(
                     icon = Icons.Rounded.AppSettingsAlt,
-                    title = "App Info & Auto-Launch",
-                    description = "On OnePlus OxygenOS, enable 'Allow auto-launch' in App Info so pinned tasks persist after restarts.",
+                    title = if (capabilities?.isSamsungDevice == true) {
+                        "Samsung App Info & Lock Screen Alerts"
+                    } else {
+                        "App Info, Auto-Launch & Lock Screen"
+                    },
+                    description = if (capabilities?.isSamsungDevice == true) {
+                        "Ensure Notifications → Lock screen is 'Show content' and Battery is 'Unrestricted' for Samsung Live Alerts."
+                    } else {
+                        "On OnePlus enable 'Allow auto-launch'; on Samsung ensure Lock screen shows content & Battery is Unrestricted."
+                    },
                     isEnabled = false,
                     actionLabel = "Open",
                     testTag = "perm_app_info_action",
                     onAction = { LiveDiagnostics.openAppInfoSettings(context) }
                 )
+            }
+        }
+
+        // 3B. 100% OFFLINE BACKUP, RESTORE & SPREADSHEET EXPORT
+        item {
+            Text(
+                text = "OFFLINE BACKUP & SPREADSHEET EXPORT",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+            )
+        }
+
+        item {
+            GlossyGlassCard(
+                accentGlow = MintPulse.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("offline_backup_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MintPulse.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backup,
+                                contentDescription = null,
+                                tint = MintPulse
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Local Vault Backup & CSV Export",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "100% offline • Zero cloud or storage permissions. Back up tasks, expenses, dues & learned UPI rules.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onExportJsonBackup,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MintPulse,
+                                contentColor = Color(0xFF002419)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_json_backup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backup,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Backup JSON",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onRestoreJsonBackup,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.45f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("restore_json_backup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                tint = MintPulse,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Restore JSON",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onExportCsvLedger,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, style.accentBright.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("export_csv_ledger_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = null,
+                            tint = style.accentBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Export Spend Ledger to CSV (Excel / Sheets)",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
 

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -119,6 +120,7 @@ import com.example.livealert.LiveDiagnostics
 import com.example.ui.LivePinUiState
 import com.example.ui.TaskFilter
 import com.example.ui.TaskSortMode
+import com.example.ui.components.DailyProductivityDashboardCard
 import com.example.ui.components.GlossyGlassCard
 import com.example.ui.components.MonthlyBudgetDashboardCard
 import com.example.ui.components.ReminderTaskCard
@@ -162,6 +164,7 @@ fun LiveTasksScreen(
     onOpenBackdropPicker: () -> Unit,
     onOpenSetup: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onOpenFocusTimer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val style = LocalLivePinStyle.current
@@ -174,6 +177,7 @@ fun LiveTasksScreen(
     var quickDueAtMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var quickPriority by rememberSaveable { mutableStateOf(TaskPriority.MEDIUM) }
     var quickAddMinimized by rememberSaveable { mutableStateOf(false) }
+    var productivityMinimized by rememberSaveable { mutableStateOf(false) }
     var monthlyBudgetMinimized by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
 
@@ -573,6 +577,15 @@ fun LiveTasksScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(if (style.isCompact) 10.dp else 14.dp)
         ) {
+            // Daily Productivity Dashboard (Completed vs Active Tasks over the Week)
+            item(key = "daily_productivity_dashboard") {
+                DailyProductivityDashboardCard(
+                    summary = uiState.weeklyProductivitySummary,
+                    minimized = productivityMinimized,
+                    onToggleMinimized = { productivityMinimized = !productivityMinimized }
+                )
+            }
+
             // Monthly Spending vs. Budget Dashboard Card (Collapsible)
             item(key = "monthly_budget_dashboard") {
                 MonthlyBudgetDashboardCard(
@@ -595,6 +608,32 @@ fun LiveTasksScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // 1-Tap Pomodoro Focus Studio Launcher Chip
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenFocusTimer,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = "Open Pomodoro Focus Studio",
+                                tint = MintPulse,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Focus",
+                                color = MintPulse,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        border = BorderStroke(1.dp, MintPulse.copy(alpha = 0.45f)),
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MintPulse.copy(alpha = 0.12f)
+                        ),
+                        modifier = Modifier.testTag("open_focus_timer_chip")
+                    )
+
                     // Visual Sort Selector Chip + Dropdown
                     Box {
                         FilterChip(

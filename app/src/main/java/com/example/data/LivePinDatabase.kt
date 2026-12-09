@@ -34,6 +34,13 @@ class LivePinConverters {
     @TypeConverter
     fun toExpenseCategory(value: String): ExpenseCategory =
         runCatching { ExpenseCategory.valueOf(value) }.getOrDefault(ExpenseCategory.OTHER)
+
+    @TypeConverter
+    fun fromTaskRecurrence(recurrence: TaskRecurrence): String = recurrence.name
+
+    @TypeConverter
+    fun toTaskRecurrence(value: String): TaskRecurrence =
+        runCatching { TaskRecurrence.valueOf(value) }.getOrDefault(TaskRecurrence.NONE)
 }
 
 @Database(
@@ -41,9 +48,10 @@ class LivePinConverters {
         ReminderTaskEntity::class,
         SubTaskEntity::class,
         ExpenseEntryEntity::class,
-        PersonDueEntity::class
+        PersonDueEntity::class,
+        MerchantRuleEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(LivePinConverters::class)
@@ -51,6 +59,7 @@ abstract class LivePinDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun expenseDao(): ExpenseDao
     abstract fun personDueDao(): PersonDueDao
+    abstract fun merchantRuleDao(): MerchantRuleDao
 
     companion object {
         @Volatile
@@ -116,6 +125,24 @@ abstract class LivePinDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE reminder_tasks ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'NONE'"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS merchant_rules (
+                        merchantKey TEXT NOT NULL PRIMARY KEY,
+                        displayName TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): LivePinDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -128,7 +155,8 @@ abstract class LivePinDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .build()
                     .also { INSTANCE = it }

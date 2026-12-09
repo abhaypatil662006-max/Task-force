@@ -64,6 +64,10 @@ interface TaskDao {
     @Query("SELECT * FROM reminder_tasks WHERE id = :taskId LIMIT 1")
     suspend fun getTaskWithSubTasksById(taskId: Long): TaskWithSubTasks?
 
+    @Transaction
+    @Query("SELECT * FROM reminder_tasks ORDER BY createdAtMillis DESC")
+    suspend fun getAllTasksWithSubTasksOnce(): List<TaskWithSubTasks>
+
     @Query("SELECT * FROM reminder_tasks WHERE id = :taskId LIMIT 1")
     suspend fun getTaskById(taskId: Long): ReminderTaskEntity?
 
